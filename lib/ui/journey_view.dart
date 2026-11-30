@@ -10,12 +10,14 @@ class JourneyView extends StatefulWidget {
   final PlayerProgressService progress;
   final double topClearance;
   final double bottomClearance;
+  final double bannerClearance;
 
   const JourneyView({
     super.key,
     required this.progress,
     this.topClearance = 0,
     this.bottomClearance = 0,
+    this.bannerClearance = 0,
   });
 
   @override
@@ -55,12 +57,23 @@ class _JourneyViewState extends State<JourneyView> {
             textAlign: TextAlign.center,
             style: const TextStyle(
               fontFamily: 'Baloo2',
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
+              fontWeight: FontWeight.w800,
+              fontSize: 16,
+              color: Colors.white,
             ),
           ),
           behavior: SnackBarBehavior.floating,
-          backgroundColor: const Color(0xFF28429C),
+          backgroundColor: const Color(0xF2150A38),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFFFFC126), width: 1.8),
+          ),
+          margin: EdgeInsets.fromLTRB(
+            20,
+            0,
+            20,
+            math.max(16.0, widget.bottomClearance + 8),
+          ),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -218,6 +231,10 @@ class _JourneyViewState extends State<JourneyView> {
     return AnimatedBuilder(
       animation: widget.progress,
       builder: (context, _) {
+        final innerBottomClearance = math.max(
+          0.0,
+          widget.bottomClearance - widget.bannerClearance,
+        );
         return Material(
           color: const Color(0xFF1579C6),
           child: Stack(
@@ -256,7 +273,11 @@ class _JourneyViewState extends State<JourneyView> {
                   ),
                 ),
               ),
-              Positioned.fill(
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                bottom: widget.bannerClearance,
                 child: ListView.builder(
                   key: const ValueKey('journey_list_view'),
                   controller: _scrollCtrl,
@@ -264,7 +285,7 @@ class _JourneyViewState extends State<JourneyView> {
                   physics: const BouncingScrollPhysics(),
                   padding: EdgeInsets.only(
                     top: hudTotalH + ux(context, 28),
-                    bottom: widget.bottomClearance + ux(context, 24),
+                    bottom: innerBottomClearance + ux(context, 24),
                   ),
                   itemCount: items.length,
                   itemBuilder: (context, index) {

@@ -29,7 +29,9 @@ class PlayerProgressService extends ChangeNotifier {
   static const _kPendingJourneyShowcase = 'bo_pending_journey_showcase';
   static const _kClaimedJourneyLevels = 'bo_claimed_journey_levels';
   static const _kSelectedJourneyBgId = 'bo_selected_journey_bg_id';
+  static const _kLastFreeShopCoinsMs = 'bo_last_free_shop_coins_ms';
 
+  static const Duration freeShopCoinsCooldown = Duration(hours: 24);
   static const int journeyUnlockLevel = 20;
   static const int maxLives = 5;
   static const int lifeRegenSeconds = 15 * 60; // 1 Heart per 15 minutes (900s)
@@ -83,6 +85,7 @@ class PlayerProgressService extends ChangeNotifier {
   bool _pendingJourneyUnlockShowcase = false;
   Set<int> _claimedJourneyLevels = {};
   int _selectedJourneyBgId = 0;
+  int? _lastFreeShopCoinsMs;
 
   int get currentLevel => _currentLevel;
   int get highestLevel => _highestLevel;
@@ -115,6 +118,39 @@ class PlayerProgressService extends ChangeNotifier {
   bool get noAdsPurchased => _noAdsPurchased;
   bool hasPurchasedPack(String productId) =>
       _purchasedPackIds.contains(productId);
+
+  Duration freeShopCoinsRemaining({DateTime? now}) {
+    final lastMs = _lastFreeShopCoinsMs;
+    if (lastMs == null) return Duration.zero;
+    final current = now ?? DateTime.now();
+    final elapsedMs = current.millisecondsSinceEpoch - lastMs;
+    if (elapsedMs < 0) return freeShopCoinsCooldown;
+    final remainingMs = freeShopCoinsCooldown.inMilliseconds - elapsedMs;
+    if (remainingMs <= 0) return Duration.zero;
+    return Duration(milliseconds: remainingMs);
+  }
+
+  bool canClaimFreeShopCoins({DateTime? now}) =>
+      freeShopCoinsRemaining(now: now) == Duration.zero;
+
+  String formattedFreeShopCoinsCountdown({DateTime? now}) {
+    final remaining = freeShopCoinsRemaining(now: now);
+    if (remaining <= Duration.zero) return '';
+    final totalSec = remaining.inSeconds.clamp(1, 24 * 3600);
+    final h = (totalSec ~/ 3600).toString().padLeft(2, '0');
+    final m = ((totalSec % 3600) ~/ 60).toString().padLeft(2, '0');
+    final s = (totalSec % 60).toString().padLeft(2, '0');
+    return '$h:$m:$s';
+  }
+
+  bool claimFreeShopCoins({int coins = 100, DateTime? now}) {
+    if (!canClaimFreeShopCoins(now: now)) return false;
+    final ts = (now ?? DateTime.now()).millisecondsSinceEpoch;
+    _lastFreeShopCoinsMs = ts;
+    _prefs?.setInt(_kLastFreeShopCoinsMs, ts);
+    addCoins(coins);
+    return true;
+  }
   bool get isJourneyUnlocked =>
       _highestLevel > journeyUnlockLevel || _journeyUnlockedSeen;
   bool get journeyUnlockedSeen => _journeyUnlockedSeen;
@@ -238,6 +274,7 @@ class PlayerProgressService extends ChangeNotifier {
             .toSet();
     _selectedJourneyBgId =
         (_prefs?.getInt(_kSelectedJourneyBgId) ?? 0).clamp(0, 3);
+    _lastFreeShopCoinsMs = _prefs?.getInt(_kLastFreeShopCoinsMs);
     syncLivesRegen();
     notifyListeners();
   }
@@ -1186,6 +1223,7 @@ class PlayerProgressService extends ChangeNotifier {
     _pendingJourneyUnlockShowcase = false;
     _claimedJourneyLevels.clear();
     _selectedJourneyBgId = 0;
+    _lastFreeShopCoinsMs = null;
     await _prefs?.setInt(_kCurrentLevel, _currentLevel);
     await _prefs?.setInt(_kHighestLevel, _highestLevel);
     await _prefs?.setInt(_kCoins, _coins);
@@ -1209,6 +1247,7 @@ class PlayerProgressService extends ChangeNotifier {
     await _prefs?.setBool(_kPendingJourneyShowcase, false);
     await _prefs?.setStringList(_kClaimedJourneyLevels, const []);
     await _prefs?.setInt(_kSelectedJourneyBgId, 0);
+    await _prefs?.remove(_kLastFreeShopCoinsMs);
     notifyListeners();
   }
 }

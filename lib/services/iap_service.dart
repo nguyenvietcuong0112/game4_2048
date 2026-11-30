@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:funtap_global_sdk/funtap_global_sdk.dart';
 import 'ads_manager.dart';
@@ -47,7 +48,7 @@ class ShopCoinPack {
   final String title;
   final String fallbackPrice;
   final int coins;
-  final bool isFreeRewardedAd;
+  final bool isFreeDaily;
   final String coinAsset;
 
   const ShopCoinPack({
@@ -56,7 +57,7 @@ class ShopCoinPack {
     required this.title,
     required this.fallbackPrice,
     required this.coins,
-    required this.isFreeRewardedAd,
+    required this.isFreeDaily,
     required this.coinAsset,
   });
 }
@@ -176,7 +177,7 @@ class IapService {
       title: 'Gold 0',
       fallbackPrice: 'Free',
       coins: 100,
-      isFreeRewardedAd: true,
+      isFreeDaily: true,
       coinAsset: 'assets/images/Shop/asset_coin_1.png',
     ),
     ShopCoinPack(
@@ -185,7 +186,7 @@ class IapService {
       title: 'Gold 1',
       fallbackPrice: r'$0.99',
       coins: 100,
-      isFreeRewardedAd: false,
+      isFreeDaily: false,
       coinAsset: 'assets/images/Shop/asset_coin_2.png',
     ),
     ShopCoinPack(
@@ -194,7 +195,7 @@ class IapService {
       title: 'Gold 2',
       fallbackPrice: r'$7.99',
       coins: 5000,
-      isFreeRewardedAd: false,
+      isFreeDaily: false,
       coinAsset: 'assets/images/Shop/asset_coin_3.png',
     ),
     ShopCoinPack(
@@ -203,7 +204,7 @@ class IapService {
       title: 'Gold 3',
       fallbackPrice: r'$15.99',
       coins: 10000,
-      isFreeRewardedAd: false,
+      isFreeDaily: false,
       coinAsset: 'assets/images/Shop/asset_coin_4.png',
     ),
     ShopCoinPack(
@@ -212,7 +213,7 @@ class IapService {
       title: 'Gold 4',
       fallbackPrice: r'$29.99',
       coins: 25000,
-      isFreeRewardedAd: false,
+      isFreeDaily: false,
       coinAsset: 'assets/images/Shop/asset_coin_5.png',
     ),
     ShopCoinPack(
@@ -221,12 +222,27 @@ class IapService {
       title: 'Gold 5',
       fallbackPrice: r'$55.99',
       coins: 50000,
-      isFreeRewardedAd: false,
+      isFreeDaily: false,
       coinAsset: 'assets/images/Shop/asset_coin_6.png',
     ),
   ];
 
+  static final List<String> _allProductIds = [
+    noAdsProductId,
+    noAdsBundleProductId,
+    starterPackProductId,
+    limitedPackProductId,
+    beginnerBundleProductId,
+    masterBundleProductId,
+    failOfferProductId,
+    for (final c in coinPacks)
+      if (c.productId != null) c.productId!,
+  ];
+
   static final Map<String, String> _localizedPrices = {};
+  static final ValueNotifier<int> pricesRevision = ValueNotifier<int>(0);
+  static StreamSubscription<bool>? _iapInitSub;
+  static bool _refreshingPrices = false;
 
   @visibleForTesting
   static bool? debugMockPurchaseResult;
@@ -238,6 +254,10 @@ class IapService {
     debugMockPurchaseResult = null;
     debugMockRestoreResult = null;
     _localizedPrices.clear();
+    _iapInitSub?.cancel();
+    _iapInitSub = null;
+    _refreshingPrices = false;
+    pricesRevision.value++;
   }
 
   static String priceLabelFor(String productId, String fallbackPrice) {
@@ -248,14 +268,51 @@ class IapService {
     return fallbackPrice;
   }
 
-  /// Syncs cached No Ads state & fetches localized store prices on app boot.
-  static Future<void> syncOnBoot(PlayerProgressService progress) async {
+  /// Queries localized country prices from the native Store (Play Store / App Store)
+  /// and notifies Shop listeners if any price changed. Falls back to USD when unavailable.
+  static Future<void> refreshLocalizedPrices() async {
+    if (_refreshingPrices) return;
+    _refreshingPrices = true;
+    try {
+      bool changed = false;
+      await Future.wait(
+        _allProductIds.map((id) async {
+          try {
+            final raw = await FGSDK.getProductPrice(id).timeout(
+              const Duration(seconds: 2),
+              onTimeout: () => '',
+            );
+            final trimmed = raw.trim();
+            if (trimmed.isNotEmpty && _localizedPrices[id] != trimmed) {
+              _localizedPrices[id] = trimmed;
+              changed = true;
+            }
+          } catch (_) {}
+        }),
+      );
+      if (changed) {
+        pricesRevision.value++;
+      }
+    } finally {
+      _refreshingPrices = false;
+    }
+  }
+
+  static Future<void> _syncNoAdsEntitlement(
+    PlayerProgressService progress,
+  ) async {
     bool removed = progress.noAdsPurchased;
     if (!removed) {
       try {
-        final noAdsOwned = await FGSDK.productIsPurchased(noAdsProductId);
+        final noAdsOwned = await FGSDK.productIsPurchased(noAdsProductId).timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => false,
+        );
         final noAdsBundleOwned =
-            await FGSDK.productIsPurchased(noAdsBundleProductId);
+            await FGSDK.productIsPurchased(noAdsBundleProductId).timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => false,
+        );
         removed = noAdsOwned || noAdsBundleOwned;
       } catch (_) {}
     }
@@ -270,27 +327,21 @@ class IapService {
     } else {
       AdsManager.setAdsRemoved(false);
     }
+  }
 
-    // Best-effort localized price warmup; falls back gracefully on offline/test.
-    final ids = <String>[
-      noAdsProductId,
-      noAdsBundleProductId,
-      starterPackProductId,
-      limitedPackProductId,
-      beginnerBundleProductId,
-      masterBundleProductId,
-      failOfferProductId,
-      for (final c in coinPacks)
-        if (c.productId != null) c.productId!,
-    ];
-    for (final id in ids) {
-      try {
-        final price = await FGSDK.getProductPrice(id);
-        if (price.trim().isNotEmpty) {
-          _localizedPrices[id] = price.trim();
+  /// Syncs cached No Ads state & fetches localized store prices on app boot and when IAP initializes.
+  static Future<void> syncOnBoot(PlayerProgressService progress) async {
+    try {
+      _iapInitSub ??= FGSDK.onIAPInitialized.listen((initialized) {
+        if (initialized) {
+          unawaited(_syncNoAdsEntitlement(progress));
+          unawaited(refreshLocalizedPrices());
         }
-      } catch (_) {}
-    }
+      });
+    } catch (_) {}
+
+    await _syncNoAdsEntitlement(progress);
+    await refreshLocalizedPrices();
   }
 
   /// Purchases a [ShopBundlePack] via FGSDK and credits all entitlements.

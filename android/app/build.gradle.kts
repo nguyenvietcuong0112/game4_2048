@@ -39,8 +39,8 @@ android {
         applicationId = "com.fw.water.block.number.merge"
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
-        versionCode = 102
-        versionName = "1.0.2"
+        versionCode = 103
+        versionName = "1.0.3"
     }
 
     signingConfigs {

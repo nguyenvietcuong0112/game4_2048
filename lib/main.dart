@@ -12,6 +12,7 @@ import 'services/app_version_service.dart';
 import 'services/audio_haptics_service.dart';
 import 'services/iap_service.dart';
 import 'services/player_progress_service.dart';
+import 'services/remote_config_service.dart';
 import 'ui/gameplay_screen.dart';
 import 'ui/home_screen.dart';
 import 'ui/intro_splash_view.dart';
@@ -201,6 +202,7 @@ class _BlockOrder2048AppState extends State<BlockOrder2048App>
 
   Future<void> _initializeAll() async {
     final splashWatch = Stopwatch()..start();
+    RemoteConfigService.listenToUpdates();
     // Initialize persisted player progress upfront (< 3ms) so FTUE status is known
     // before emitting `loading_start` and `ftue_loading_start`.
     try {
@@ -243,6 +245,10 @@ class _BlockOrder2048AppState extends State<BlockOrder2048App>
           spriteFuture,
           _prewarmUiImageCache(),
           precacheGardenFlowerAssets(_progress.currentVaseConfig.flowerType),
+          RemoteConfigService.fetchConfigs().timeout(
+            const Duration(milliseconds: 900),
+            onTimeout: () {},
+          ),
         ]).then((loaded) {
           results = loaded;
           realAssetProgress = 1.0;

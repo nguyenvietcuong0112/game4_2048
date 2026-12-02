@@ -27,12 +27,13 @@ class PlayerProgressService extends ChangeNotifier {
   static const _kPurchasedPackIds = 'bo_purchased_pack_ids';
   static const _kJourneyUnlockedSeen = 'bo_journey_unlocked_seen';
   static const _kPendingJourneyShowcase = 'bo_pending_journey_showcase';
+  static const _kPendingJourneyWinLevel = 'bo_pending_journey_win_level';
   static const _kClaimedJourneyLevels = 'bo_claimed_journey_levels';
   static const _kSelectedJourneyBgId = 'bo_selected_journey_bg_id';
   static const _kLastFreeShopCoinsMs = 'bo_last_free_shop_coins_ms';
 
   static const Duration freeShopCoinsCooldown = Duration(hours: 24);
-  static const int journeyUnlockLevel = 20;
+  static int get journeyUnlockLevel => RemoteConfigService.levelUnlockJourney;
   static const int maxLives = 5;
   static const int lifeRegenSeconds = 15 * 60; // 1 Heart per 15 minutes (900s)
   static const int refillLivesCost = 900;
@@ -58,7 +59,9 @@ class PlayerProgressService extends ChangeNotifier {
 
   int _currentLevel = 1;
   int _highestLevel = 1;
-  int _coins = 875;
+  int _coins = RemoteConfigService.initialCoins;
+  bool _hasSavedCoins = false;
+  bool _listeningToInitialCoins = false;
   int _maxLives = maxLives;
   int _lives = maxLives;
   int? _lastLifeRegenMs;
@@ -83,6 +86,7 @@ class PlayerProgressService extends ChangeNotifier {
   Set<String> _purchasedPackIds = {};
   bool _journeyUnlockedSeen = false;
   bool _pendingJourneyUnlockShowcase = false;
+  int? _pendingJourneyWinLevel;
   Set<int> _claimedJourneyLevels = {};
   int _selectedJourneyBgId = 0;
   int? _lastFreeShopCoinsMs;
@@ -155,6 +159,7 @@ class PlayerProgressService extends ChangeNotifier {
       _highestLevel > journeyUnlockLevel || _journeyUnlockedSeen;
   bool get journeyUnlockedSeen => _journeyUnlockedSeen;
   bool get pendingJourneyUnlockShowcase => _pendingJourneyUnlockShowcase;
+  int? get pendingJourneyWinLevel => _pendingJourneyWinLevel;
   Set<int> get claimedJourneyLevels => Set.unmodifiable(_claimedJourneyLevels);
   int get selectedJourneyBgId => _selectedJourneyBgId;
   JourneyBgTheme get selectedJourneyBgTheme =>
@@ -165,7 +170,7 @@ class PlayerProgressService extends ChangeNotifier {
       unlockLevel <= 1 || _highestLevel > unlockLevel;
 
   bool hasClaimedJourneyMilestone(int unlockLevel) =>
-      _claimedJourneyLevels.contains(unlockLevel);
+      unlockLevel <= 1 || _claimedJourneyLevels.contains(unlockLevel);
 
   bool isJourneyBgUnlocked(int bgId) {
     if (bgId <= 0) return true;
@@ -221,6 +226,30 @@ class PlayerProgressService extends ChangeNotifier {
         BoosterType.hammer => isHammerUnlockedForLevel(levelNumber),
       };
 
+  void _onRemoteInitialCoinsChanged() {
+    if (_hasSavedCoins) return;
+    final next = RemoteConfigService.initialCoins;
+    if (_coins != next) {
+      _coins = next;
+      notifyListeners();
+    }
+  }
+
+  void _persistCoins(int totalCoins) {
+    _hasSavedCoins = true;
+    _prefs?.setInt(_kCoins, totalCoins);
+  }
+
+  @override
+  void dispose() {
+    if (_listeningToInitialCoins) {
+      RemoteConfigService.initialCoinsNotifier
+          .removeListener(_onRemoteInitialCoinsChanged);
+      _listeningToInitialCoins = false;
+    }
+    super.dispose();
+  }
+
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
     _currentLevel = _prefs?.getInt(_kCurrentLevel) ?? 1;
@@ -228,7 +257,14 @@ class PlayerProgressService extends ChangeNotifier {
     if (_highestLevel < _currentLevel && _currentLevel < 1000) {
       _highestLevel = _currentLevel;
     }
-    _coins = _prefs?.getInt(_kCoins) ?? 875;
+    final savedCoins = _prefs?.getInt(_kCoins);
+    _hasSavedCoins = savedCoins != null;
+    _coins = savedCoins ?? RemoteConfigService.initialCoins;
+    if (!_listeningToInitialCoins) {
+      _listeningToInitialCoins = true;
+      RemoteConfigService.initialCoinsNotifier
+          .addListener(_onRemoteInitialCoinsChanged);
+    }
     _maxLives = math.max(1, _prefs?.getInt(_kMaxHearts) ?? maxLives);
     _lives = math.max(0, _prefs?.getInt(_kLives) ?? _maxLives);
     _lastLifeRegenMs = _prefs?.getInt(_kLastLifeRegenMs);
@@ -267,13 +303,14 @@ class PlayerProgressService extends ChangeNotifier {
             _highestLevel > journeyUnlockLevel;
     _pendingJourneyUnlockShowcase =
         _prefs?.getBool(_kPendingJourneyShowcase) ?? false;
+    _pendingJourneyWinLevel = _prefs?.getInt(_kPendingJourneyWinLevel);
     _claimedJourneyLevels =
         (_prefs?.getStringList(_kClaimedJourneyLevels) ?? [])
             .map((s) => int.tryParse(s) ?? 0)
             .where((lv) => lv > 0)
             .toSet();
-    _selectedJourneyBgId =
-        (_prefs?.getInt(_kSelectedJourneyBgId) ?? 0).clamp(0, 3);
+    _selectedJourneyBgId = (_prefs?.getInt(_kSelectedJourneyBgId) ?? 0)
+        .clamp(0, JourneyBgTheme.all.length - 1);
     _lastFreeShopCoinsMs = _prefs?.getInt(_kLastFreeShopCoinsMs);
     syncLivesRegen();
     notifyListeners();
@@ -364,7 +401,7 @@ class PlayerProgressService extends ChangeNotifier {
     flushPendingWinCoins();
     _pendingWinCoins = rewardCoins;
     // Persist total coins immediately on disk so closing mid-win never loses reward
-    _prefs?.setInt(_kCoins, _coins + _pendingWinCoins + _pendingMilestoneCoins);
+    _persistCoins(_coins + _pendingWinCoins + _pendingMilestoneCoins);
     if (!isBonus) {
       final next = _currentLevel + 1;
       if (next > _highestLevel) {
@@ -380,7 +417,7 @@ class PlayerProgressService extends ChangeNotifier {
   void doublePendingWinCoins(int extraCoins) {
     if (extraCoins <= 0) return;
     _pendingWinCoins += extraCoins;
-    _prefs?.setInt(_kCoins, _coins + _pendingWinCoins + _pendingMilestoneCoins);
+    _persistCoins(_coins + _pendingWinCoins + _pendingMilestoneCoins);
     notifyListeners();
   }
 
@@ -390,7 +427,7 @@ class PlayerProgressService extends ChangeNotifier {
     final delta = amount.clamp(0, _pendingWinCoins);
     _pendingWinCoins -= delta;
     _coins += delta;
-    _prefs?.setInt(_kCoins, _coins + _pendingWinCoins + _pendingMilestoneCoins);
+    _persistCoins(_coins + _pendingWinCoins + _pendingMilestoneCoins);
     notifyListeners();
   }
 
@@ -400,7 +437,7 @@ class PlayerProgressService extends ChangeNotifier {
     final delta = amount.clamp(0, _pendingMilestoneCoins);
     _pendingMilestoneCoins -= delta;
     _coins += delta;
-    _prefs?.setInt(_kCoins, _coins + _pendingWinCoins + _pendingMilestoneCoins);
+    _persistCoins(_coins + _pendingWinCoins + _pendingMilestoneCoins);
     notifyListeners();
   }
 
@@ -409,14 +446,14 @@ class PlayerProgressService extends ChangeNotifier {
     _coins += _pendingWinCoins + _pendingMilestoneCoins;
     _pendingWinCoins = 0;
     _pendingMilestoneCoins = 0;
-    _prefs?.setInt(_kCoins, _coins);
+    _persistCoins(_coins);
     notifyListeners();
   }
 
   void completeLevelAndReward({required int rewardCoins, required bool isBonus}) {
     flushPendingWinCoins();
     _coins += rewardCoins;
-    _prefs?.setInt(_kCoins, _coins);
+    _persistCoins(_coins);
     if (!isBonus) {
       final next = _currentLevel + 1;
       if (next > _highestLevel) {
@@ -707,14 +744,14 @@ class PlayerProgressService extends ChangeNotifier {
     flushPendingWinCoins();
     if (_coins < amount) return false;
     _coins -= amount;
-    _prefs?.setInt(_kCoins, _coins);
+    _persistCoins(_coins);
     notifyListeners();
     return true;
   }
 
   void addCoins(int amount) {
     _coins += amount;
-    _prefs?.setInt(_kCoins, _coins + _pendingWinCoins + _pendingMilestoneCoins);
+    _persistCoins(_coins + _pendingWinCoins + _pendingMilestoneCoins);
     notifyListeners();
   }
 
@@ -768,7 +805,7 @@ class PlayerProgressService extends ChangeNotifier {
     bool? isLevelUp,
     BoosterType? boosterType,
     int? cost,
-    int count = 3,
+    int count = 1,
   }) {
     final resolvedType = boosterType ??
         ((isLevelUp ?? true) ? BoosterType.levelUp : BoosterType.timeFreeze);
@@ -823,16 +860,16 @@ class PlayerProgressService extends ChangeNotifier {
     grantFreePowerUp(boosterType: type, count: count);
   }
 
-  bool buyLevelUpPack({int? cost, int count = 3}) =>
+  bool buyLevelUpPack({int? cost, int count = 1}) =>
       buyPowerUpPack(boosterType: BoosterType.levelUp, cost: cost, count: count);
 
-  bool buyTimeFreezePack({int? cost, int count = 3}) =>
+  bool buyTimeFreezePack({int? cost, int count = 1}) =>
       buyPowerUpPack(boosterType: BoosterType.timeFreeze, cost: cost, count: count);
 
-  bool buyShufflePack({int? cost, int count = 3}) =>
+  bool buyShufflePack({int? cost, int count = 1}) =>
       buyPowerUpPack(boosterType: BoosterType.shuffle, cost: cost, count: count);
 
-  bool buyHammerPack({int? cost, int count = 3}) =>
+  bool buyHammerPack({int? cost, int count = 1}) =>
       buyPowerUpPack(boosterType: BoosterType.hammer, cost: cost, count: count);
 
   // ── Cheat / QA Helpers (Gated by `RemoteConfigService.cheatEnable`) ────────
@@ -840,7 +877,7 @@ class PlayerProgressService extends ChangeNotifier {
   void cheatSetCoins(int amount) {
     flushPendingWinCoins();
     _coins = amount.clamp(0, 999999999);
-    _prefs?.setInt(_kCoins, _coins);
+    _persistCoins(_coins);
     notifyListeners();
   }
 
@@ -967,8 +1004,8 @@ class PlayerProgressService extends ChangeNotifier {
   /// and the `"xx% to unlock"` next-mechanic countdown bar.
   VaseStepAdvanceResult recordLevelWonVaseStep(int wonLevelNumber) {
     final cfg = currentVaseConfig;
-    final oldStep = _vaseStepCount;
     final totalSteps = cfg.totalSteps;
+    final oldStep = _vaseStepCount.clamp(0, totalSteps);
     final oldProg = (oldStep / totalSteps).clamp(0.0, 1.0);
 
     // Increment step up to totalSteps
@@ -1032,6 +1069,23 @@ class PlayerProgressService extends ChangeNotifier {
     return cfg;
   }
 
+  void _grantVaseExtraRewards(
+    VaseMilestoneConfig cfg, {
+    required int multiplier,
+  }) {
+    for (final booster in cfg.rewardBoosters) {
+      grantFreePowerUp(
+        boosterType: booster.type,
+        count: booster.count * multiplier,
+      );
+    }
+    if (cfg.rewardInfinityMinutes > 0) {
+      addInfinityLives(
+        Duration(minutes: cfg.rewardInfinityMinutes * multiplier),
+      );
+    }
+  }
+
   /// Claims current vase milestone reward immediately (used by direct callers/unit tests).
   void claimCurrentVaseMilestone({int multiplier = 1}) {
     final safeMult = multiplier.clamp(1, 10);
@@ -1041,11 +1095,12 @@ class PlayerProgressService extends ChangeNotifier {
     if (total > 0) {
       addCoins(total);
     }
+    _grantVaseExtraRewards(cfg, multiplier: safeMult);
     notifyListeners();
   }
 
   /// Stages current vase milestone reward into `_pendingMilestoneCoins` so the Claim button's
-  /// flying coins visibly tick the HUD balance up while persisting full total to disk for safety.
+  /// flying coins visibly tick the HUD balance up while persisting full total + boosters/hearts to disk.
   int stageCurrentVaseMilestoneClaim({int multiplier = 1}) {
     final safeMult = multiplier.clamp(1, 10);
     final cfg = _completeVaseClaimMetadata();
@@ -1053,11 +1108,9 @@ class PlayerProgressService extends ChangeNotifier {
     final total = cfg.rewardCoins * safeMult;
     if (total > 0) {
       _pendingMilestoneCoins += total;
-      _prefs?.setInt(
-        _kCoins,
-        _coins + _pendingWinCoins + _pendingMilestoneCoins,
-      );
+      _persistCoins(_coins + _pendingWinCoins + _pendingMilestoneCoins);
     }
+    _grantVaseExtraRewards(cfg, multiplier: safeMult);
     notifyListeners();
     return total;
   }
@@ -1146,7 +1199,7 @@ class PlayerProgressService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Consumes the pending Level-20 -> Home Journey showcase trigger cleanly.
+  /// Consumes the pending Home Journey showcase trigger cleanly.
   bool consumePendingJourneyUnlockShowcase() {
     if (!_pendingJourneyUnlockShowcase) return false;
     _pendingJourneyUnlockShowcase = false;
@@ -1155,15 +1208,71 @@ class PlayerProgressService extends ChangeNotifier {
     return true;
   }
 
+  /// Consumes the milestone `levelUnlock` awaiting `IsFromWin` progress scroll & claim FX in `JourneyView`.
+  int? consumePendingJourneyWinLevel() {
+    final lv = _pendingJourneyWinLevel;
+    if (lv == null) return null;
+    _pendingJourneyWinLevel = null;
+    _prefs?.remove(_kPendingJourneyWinLevel);
+    return lv;
+  }
+
+  /// Unity `JourneyDatabase.UnlockFeature` + `HasNewJourneyReward` flow when completing campaign [wonLevel]:
+  /// - Unlocks Journey feature when [wonLevel] reaches `journeyUnlockLevel` (default 20).
+  /// - Automatically claims any newly reached Journey milestone (`levelUnlock == wonLevel`) once Journey
+  ///   is unlocked, saving rewards & equipped BG immediately and staging `pendingJourneyWinLevel`
+  ///   so `JourneyView` scrolls to the milestone and plays the claim celebration FX.
+  ({bool unlockedFeature, JourneyMilestoneConfig? claimedMilestone})
+      processCampaignWinForJourney(int wonLevel) {
+    final unlockFeatureNow =
+        wonLevel == journeyUnlockLevel && !_journeyUnlockedSeen;
+    if (unlockFeatureNow) {
+      _journeyUnlockedSeen = true;
+      _prefs?.setBool(_kJourneyUnlockedSeen, true);
+    }
+
+    JourneyMilestoneConfig? matchedReward;
+    if (isJourneyUnlocked) {
+      for (final m in JourneyMilestoneConfig.schedule) {
+        if (m.levelUnlock > 1 &&
+            m.levelUnlock == wonLevel &&
+            !hasClaimedJourneyMilestone(m.levelUnlock)) {
+          matchedReward = m;
+          break;
+        }
+      }
+    }
+
+    if (matchedReward != null && claimJourneyMilestone(matchedReward)) {
+      _pendingJourneyWinLevel = matchedReward.levelUnlock;
+      _pendingJourneyUnlockShowcase = true;
+      _prefs?.setInt(_kPendingJourneyWinLevel, _pendingJourneyWinLevel!);
+      _prefs?.setBool(_kPendingJourneyShowcase, true);
+      notifyListeners();
+      return (
+        unlockedFeature: unlockFeatureNow,
+        claimedMilestone: matchedReward,
+      );
+    }
+
+    if (unlockFeatureNow) {
+      _pendingJourneyUnlockShowcase = true;
+      _prefs?.setBool(_kPendingJourneyShowcase, true);
+      notifyListeners();
+    }
+    return (unlockedFeature: unlockFeatureNow, claimedMilestone: null);
+  }
+
   /// Claims a Journey milestone reward if unlocked and not already claimed.
   /// Returns `true` when rewards were granted.
   bool claimJourneyMilestone(JourneyMilestoneConfig milestone) {
+    if (milestone.levelUnlock <= 1) return false;
     if (!isJourneyMilestoneUnlocked(milestone.levelUnlock)) return false;
     if (!_claimedJourneyLevels.add(milestone.levelUnlock)) return false;
 
     if (milestone.coins > 0) {
       _coins += milestone.coins;
-      _prefs?.setInt(_kCoins, _coins);
+      _persistCoins(_coins);
     }
     if (milestone.boosterType != null && milestone.boosterCount > 0) {
       grantFreePowerUp(
@@ -1188,11 +1297,11 @@ class PlayerProgressService extends ChangeNotifier {
     return true;
   }
 
-  /// Equips an unlocked Journey Gallery background (`0 = Base`, `1 = Frozen`, `2 = Jungle`, `3 = Desert`).
+  /// Equips an unlocked Journey Gallery background (`0 = Store`, `1 = Deep Sea`, `2 = Meadow`, `3 = Factory`, `4 = Sky`).
   bool selectJourneyBg(int bgId) {
     if (!isJourneyBgUnlocked(bgId)) return false;
     if (_selectedJourneyBgId == bgId) return true;
-    _selectedJourneyBgId = bgId.clamp(0, 3);
+    _selectedJourneyBgId = bgId.clamp(0, JourneyBgTheme.all.length - 1);
     _prefs?.setInt(_kSelectedJourneyBgId, _selectedJourneyBgId);
     notifyListeners();
     return true;
@@ -1202,7 +1311,8 @@ class PlayerProgressService extends ChangeNotifier {
     flushPendingWinCoins();
     _currentLevel = 1;
     _highestLevel = 1;
-    _coins = 875;
+    _coins = RemoteConfigService.initialCoins;
+    _hasSavedCoins = false;
     _maxLives = maxLives;
     _lives = _maxLives;
     _lastLifeRegenMs = null;
@@ -1221,12 +1331,13 @@ class PlayerProgressService extends ChangeNotifier {
     _noAdsPurchased = false;
     _journeyUnlockedSeen = false;
     _pendingJourneyUnlockShowcase = false;
+    _pendingJourneyWinLevel = null;
     _claimedJourneyLevels.clear();
     _selectedJourneyBgId = 0;
     _lastFreeShopCoinsMs = null;
     await _prefs?.setInt(_kCurrentLevel, _currentLevel);
     await _prefs?.setInt(_kHighestLevel, _highestLevel);
-    await _prefs?.setInt(_kCoins, _coins);
+    await _prefs?.remove(_kCoins);
     await _prefs?.setInt(_kLives, _lives);
     await _prefs?.remove(_kMaxHearts);
     await _prefs?.remove(_kLastLifeRegenMs);
@@ -1245,6 +1356,7 @@ class PlayerProgressService extends ChangeNotifier {
     await _prefs?.setBool(_kNoAdsPurchased, false);
     await _prefs?.setBool(_kJourneyUnlockedSeen, false);
     await _prefs?.setBool(_kPendingJourneyShowcase, false);
+    await _prefs?.remove(_kPendingJourneyWinLevel);
     await _prefs?.setStringList(_kClaimedJourneyLevels, const []);
     await _prefs?.setInt(_kSelectedJourneyBgId, 0);
     await _prefs?.remove(_kLastFreeShopCoinsMs);
@@ -1280,6 +1392,11 @@ class VaseMilestoneConfig {
   final String? unlockMechanicId;
   final String rewardTitle;
   final int rewardCoins;
+  final int rewardGrowthCount;
+  final int rewardFreezeCount;
+  final int rewardShuffleCount;
+  final int rewardHammerCount;
+  final int rewardInfinityMinutes;
   final String? rewardNote;
 
   const VaseMilestoneConfig({
@@ -1293,117 +1410,198 @@ class VaseMilestoneConfig {
     required this.totalSteps,
     this.unlockMechanicId,
     required this.rewardTitle,
-    this.rewardCoins = 150,
+    this.rewardCoins = 75,
+    this.rewardGrowthCount = 0,
+    this.rewardFreezeCount = 0,
+    this.rewardShuffleCount = 0,
+    this.rewardHammerCount = 0,
+    this.rewardInfinityMinutes = 0,
     this.rewardNote,
   });
 
-  static const List<VaseMilestoneConfig> milestones = [
-    VaseMilestoneConfig(
-      vaseId: 1,
+  List<({BoosterType type, int count})> get rewardBoosters => [
+        if (rewardGrowthCount > 0)
+          (type: BoosterType.levelUp, count: rewardGrowthCount),
+        if (rewardFreezeCount > 0)
+          (type: BoosterType.timeFreeze, count: rewardFreezeCount),
+        if (rewardShuffleCount > 0)
+          (type: BoosterType.shuffle, count: rewardShuffleCount),
+        if (rewardHammerCount > 0)
+          (type: BoosterType.hammer, count: rewardHammerCount),
+      ];
+
+  bool get hasNonCoinRewards =>
+      rewardGrowthCount > 0 ||
+      rewardFreezeCount > 0 ||
+      rewardShuffleCount > 0 ||
+      rewardHammerCount > 0 ||
+      rewardInfinityMinutes > 0;
+
+  static const _vaseThemes = <({
+    String title,
+    String flowerTitle,
+    VaseShapeType shapeType,
+    FlowerType flowerType,
+    String chestTitle,
+  })>[
+    (
       title: 'Crystal Fishbowl',
       flowerTitle: 'Pink Tulip',
       shapeType: VaseShapeType.fishbowl,
       flowerType: FlowerType.tulipPink,
-      startLevel: 1,
-      endLevel: 3,
-      totalSteps: 3,
-      unlockMechanicId: null,
-      rewardTitle: 'Starter Gift',
-      rewardCoins: 150,
-      rewardNote: '+150 Coins & New Crystal Vase!',
+      chestTitle: 'Pink Tulip Chest',
     ),
-    VaseMilestoneConfig(
-      vaseId: 2,
+    (
       title: 'Azure Ceramic Vase',
       flowerTitle: 'Trio Daisies',
       shapeType: VaseShapeType.ovalCeramic,
       flowerType: FlowerType.trioDaisy,
-      startLevel: 4,
-      endLevel: 8,
-      totalSteps: 5,
-      unlockMechanicId: null,
-      rewardTitle: 'Trio Daisies Chest',
-      rewardCoins: 200,
-      rewardNote: '+200 Coins & Next Crystal Vase!',
+      chestTitle: 'Trio Daisies Chest',
     ),
-    VaseMilestoneConfig(
-      vaseId: 3,
+    (
       title: 'Fluted Crystal Vase',
       flowerTitle: 'Golden Sunflowers',
       shapeType: VaseShapeType.flutedCrystal,
       flowerType: FlowerType.sunflower,
-      startLevel: 9,
-      endLevel: 16,
-      totalSteps: 8,
-      unlockMechanicId: null,
-      rewardTitle: 'Sunflower Chest',
-      rewardCoins: 250,
-      rewardNote: '+250 Coins & Next Crystal Vase!',
+      chestTitle: 'Sunflower Chest',
     ),
-    VaseMilestoneConfig(
-      vaseId: 4,
+    (
       title: 'Royal Amphora Vase',
       flowerTitle: 'Scarlet Poppies',
       shapeType: VaseShapeType.royalTall,
       flowerType: FlowerType.scarletPoppy,
-      startLevel: 17,
-      endLevel: 26,
-      totalSteps: 10,
-      unlockMechanicId: null,
-      rewardTitle: 'Scarlet Poppy Chest',
-      rewardCoins: 300,
-      rewardNote: '+300 Coins & Next Crystal Vase!',
+      chestTitle: 'Scarlet Poppy Chest',
+    ),
+    (
+      title: 'Prism Lotus Vase',
+      flowerTitle: 'Crystal Lotus',
+      shapeType: VaseShapeType.prismLotus,
+      flowerType: FlowerType.crystalLotus,
+      chestTitle: 'Crystal Bloom Chest',
     ),
   ];
 
-  static VaseMilestoneConfig getForVaseId(int id) {
-    if (id <= 4 && id >= 1) {
-      return milestones[id - 1];
-    }
-    // High-level looping milestones (10 levels per vase):
-    // Vase 5 is Crystal Lotus; Vase 6+ rotates cleanly across all 5 flowers & vase shapes.
-    final cycle = (id - 5).clamp(0, 1000000);
-    final start = 27 + cycle * 10;
-    final slot = cycle % 5;
-    if (slot == 0) {
-      return VaseMilestoneConfig(
-        vaseId: id,
-        title: 'Prism Lotus Vase',
-        flowerTitle: 'Crystal Lotus',
-        shapeType: VaseShapeType.prismLotus,
-        flowerType: FlowerType.crystalLotus,
-        startLevel: start,
-        endLevel: start + 9,
-        totalSteps: 10,
-        unlockMechanicId: null,
-        rewardTitle: 'Crystal Bloom Chest',
-        rewardCoins: 500,
-        rewardNote: '+500 Coins & Next Crystal Vase!',
+  /// Exact Chest milestone sheet (`Level nhận`, `Coin`, `Growth`, `Freeze`, `Shuffle`, `Hammer`, `Heart phút`).
+  static const _chestSheetRows = <({
+    int endLevel,
+    int coins,
+    int growth,
+    int freeze,
+    int shuffle,
+    int hammer,
+    int heartMin,
+  })>[
+    (endLevel: 5, coins: 75, growth: 0, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 10, coins: 25, growth: 0, freeze: 1, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 15, coins: 25, growth: 1, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 20, coins: 100, growth: 0, freeze: 0, shuffle: 1, hammer: 0, heartMin: 0),
+    (endLevel: 25, coins: 25, growth: 0, freeze: 0, shuffle: 0, hammer: 1, heartMin: 0),
+    (endLevel: 30, coins: 75, growth: 0, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 35, coins: 25, growth: 0, freeze: 0, shuffle: 0, hammer: 1, heartMin: 0),
+    (endLevel: 40, coins: 125, growth: 1, freeze: 0, shuffle: 0, hammer: 0, heartMin: 15),
+    (endLevel: 45, coins: 25, growth: 1, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 51, coins: 25, growth: 0, freeze: 1, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 55, coins: 75, growth: 0, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 60, coins: 100, growth: 0, freeze: 0, shuffle: 1, hammer: 0, heartMin: 0),
+    (endLevel: 65, coins: 25, growth: 1, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 71, coins: 25, growth: 1, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 75, coins: 75, growth: 0, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 80, coins: 125, growth: 0, freeze: 0, shuffle: 0, hammer: 1, heartMin: 20),
+    (endLevel: 85, coins: 25, growth: 0, freeze: 1, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 90, coins: 75, growth: 0, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 96, coins: 25, growth: 0, freeze: 1, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 100, coins: 100, growth: 1, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 105, coins: 25, growth: 0, freeze: 0, shuffle: 1, hammer: 0, heartMin: 0),
+    (endLevel: 110, coins: 25, growth: 0, freeze: 0, shuffle: 1, hammer: 0, heartMin: 0),
+    (endLevel: 116, coins: 75, growth: 0, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 120, coins: 125, growth: 0, freeze: 0, shuffle: 0, hammer: 1, heartMin: 20),
+    (endLevel: 125, coins: 25, growth: 0, freeze: 0, shuffle: 0, hammer: 1, heartMin: 0),
+    (endLevel: 130, coins: 75, growth: 0, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 135, coins: 25, growth: 1, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 140, coins: 100, growth: 0, freeze: 1, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 145, coins: 25, growth: 0, freeze: 0, shuffle: 1, hammer: 0, heartMin: 0),
+    (endLevel: 150, coins: 75, growth: 0, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 155, coins: 25, growth: 0, freeze: 0, shuffle: 1, hammer: 0, heartMin: 0),
+    (endLevel: 160, coins: 125, growth: 1, freeze: 0, shuffle: 0, hammer: 0, heartMin: 30),
+    (endLevel: 165, coins: 75, growth: 0, freeze: 0, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 170, coins: 25, growth: 0, freeze: 0, shuffle: 0, hammer: 1, heartMin: 0),
+    (endLevel: 175, coins: 25, growth: 0, freeze: 1, shuffle: 0, hammer: 0, heartMin: 0),
+    (endLevel: 180, coins: 175, growth: 0, freeze: 1, shuffle: 1, hammer: 0, heartMin: 30),
+  ];
+
+  static final List<VaseMilestoneConfig> milestones = _buildMilestones();
+
+  static List<VaseMilestoneConfig> _buildMilestones() {
+    final result = <VaseMilestoneConfig>[];
+    int prevEnd = 0;
+    for (int i = 0; i < _chestSheetRows.length; i++) {
+      final row = _chestSheetRows[i];
+      final vaseId = i + 1;
+      final theme = _vaseThemes[i % _vaseThemes.length];
+      final startLevel = prevEnd + 1;
+      final steps = (row.endLevel - prevEnd).clamp(1, 999);
+      result.add(
+        VaseMilestoneConfig(
+          vaseId: vaseId,
+          title: theme.title,
+          flowerTitle: theme.flowerTitle,
+          shapeType: theme.shapeType,
+          flowerType: theme.flowerType,
+          startLevel: startLevel,
+          endLevel: row.endLevel,
+          totalSteps: steps,
+          unlockMechanicId: null,
+          rewardTitle: theme.chestTitle,
+          rewardCoins: row.coins,
+          rewardGrowthCount: row.growth,
+          rewardFreezeCount: row.freeze,
+          rewardShuffleCount: row.shuffle,
+          rewardHammerCount: row.hammer,
+          rewardInfinityMinutes: row.heartMin,
+          rewardNote: 'Lv.${row.endLevel} Chest Reward!',
+        ),
       );
+      prevEnd = row.endLevel;
     }
-    final template = milestones[slot - 1];
+    return List<VaseMilestoneConfig>.unmodifiable(result);
+  }
+
+  static VaseMilestoneConfig getForVaseId(int id) {
+    final safeId = id.clamp(1, 1000000);
+    if (safeId <= milestones.length) {
+      return milestones[safeId - 1];
+    }
+    final offset = safeId - milestones.length - 1;
+    final template = milestones[(safeId - 1) % milestones.length];
+    final theme = _vaseThemes[(safeId - 1) % _vaseThemes.length];
+    final start = 181 + offset * 5;
+    final end = start + 4;
     return VaseMilestoneConfig(
-      vaseId: id,
-      title: template.title,
-      flowerTitle: template.flowerTitle,
-      shapeType: template.shapeType,
-      flowerType: template.flowerType,
+      vaseId: safeId,
+      title: theme.title,
+      flowerTitle: theme.flowerTitle,
+      shapeType: theme.shapeType,
+      flowerType: theme.flowerType,
       startLevel: start,
-      endLevel: start + 9,
-      totalSteps: 10,
+      endLevel: end,
+      totalSteps: 5,
       unlockMechanicId: null,
-      rewardTitle: '${template.flowerTitle} Chest',
-      rewardCoins: 500,
-      rewardNote: '+500 Coins & Next Crystal Vase!',
+      rewardTitle: theme.chestTitle,
+      rewardCoins: template.rewardCoins,
+      rewardGrowthCount: template.rewardGrowthCount,
+      rewardFreezeCount: template.rewardFreezeCount,
+      rewardShuffleCount: template.rewardShuffleCount,
+      rewardHammerCount: template.rewardHammerCount,
+      rewardInfinityMinutes: template.rewardInfinityMinutes,
+      rewardNote: 'Lv.$end Chest Reward!',
     );
   }
 
   static int determineInitialVaseId(int level) {
-    if (level <= 3) return 1;
-    if (level <= 8) return 2;
-    if (level <= 16) return 3;
-    if (level <= 26) return 4;
-    return 5 + ((level - 27) ~/ 10);
+    for (final m in milestones) {
+      if (level <= m.endLevel) return m.vaseId;
+    }
+    return milestones.length + 1 + ((level - 181) ~/ 5);
   }
 }
 
@@ -1632,27 +1830,33 @@ class JourneyBgTheme {
   static const List<JourneyBgTheme> all = [
     JourneyBgTheme(
       id: 0,
-      title: 'Base',
-      galleryCardAsset: 'assets/images/UI Home/Home/BG.webp',
+      title: 'Store',
+      galleryCardAsset: 'assets/images/Journey/Gallery_Store.png',
       fullBgAsset: 'assets/images/UI Home/Home/BG.webp',
     ),
     JourneyBgTheme(
       id: 1,
-      title: 'Frozen',
-      galleryCardAsset: 'assets/images/Journey/Gallery_NorthPole.webp',
-      fullBgAsset: 'assets/images/Journey/BG_NorthPole.webp',
+      title: 'Deep Sea',
+      galleryCardAsset: 'assets/images/Journey/Gallery_Deep Sea.png',
+      fullBgAsset: 'assets/images/Journey/BG_DeepSea.png',
     ),
     JourneyBgTheme(
       id: 2,
-      title: 'Jungle',
-      galleryCardAsset: 'assets/images/Journey/Gallery_Jungle.webp',
-      fullBgAsset: 'assets/images/Journey/BG_Jungle.webp',
+      title: 'Meadow',
+      galleryCardAsset: 'assets/images/Journey/Gallery_Meadow.png',
+      fullBgAsset: 'assets/images/Journey/BG_Meadow.png',
     ),
     JourneyBgTheme(
       id: 3,
-      title: 'Desert',
-      galleryCardAsset: 'assets/images/Journey/Gallery_Desert.webp',
-      fullBgAsset: 'assets/images/Journey/BG_Desert.webp',
+      title: 'Factory',
+      galleryCardAsset: 'assets/images/Journey/Gallery_Factory.png',
+      fullBgAsset: 'assets/images/Journey/BG_Factory.png',
+    ),
+    JourneyBgTheme(
+      id: 4,
+      title: 'Sky',
+      galleryCardAsset: 'assets/images/Journey/Gallery_Sky.png',
+      fullBgAsset: 'assets/images/Journey/BG_Sky.png',
     ),
   ];
 
@@ -1667,6 +1871,7 @@ class JourneyBgTheme {
 /// Single milestone row on the vertical Journey progression track.
 class JourneyMilestoneConfig {
   final int levelUnlock;
+  final int nextLevelUnlock;
   final String landTitle;
   final String rewardLabel;
   final int? bgId;
@@ -1677,6 +1882,7 @@ class JourneyMilestoneConfig {
 
   const JourneyMilestoneConfig({
     required this.levelUnlock,
+    this.nextLevelUnlock = 0,
     required this.landTitle,
     required this.rewardLabel,
     this.bgId,
@@ -1690,89 +1896,109 @@ class JourneyMilestoneConfig {
 
   JourneyBgTheme? get bgTheme => bgId == null ? null : JourneyBgTheme.byId(bgId!);
 
-  /// Full progression schedule matching the Journey specification spreadsheet:
-  /// Lv 1 (BG base), 15, 20 (Frozen BG), 30, 40, 50 (Jungle BG), 60, 75, 90,
-  /// 100 (Desert BG), 125, 150, 175.
+  /// Full progression schedule:
+  /// Lv 1 (Store BG), 15, 20 (Deep Sea BG), 30, 40, 50 (Meadow BG), 60, 75, 90,
+  /// 100 (Factory BG), 125, 150, 175, 200 (Sky BG).
   static const List<JourneyMilestoneConfig> schedule = [
     JourneyMilestoneConfig(
       levelUnlock: 1,
-      landTitle: 'Base',
-      rewardLabel: 'Base BG',
+      nextLevelUnlock: 15,
+      landTitle: 'Store',
+      rewardLabel: 'Store BG',
       bgId: 0,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 15,
-      landTitle: 'Base',
+      nextLevelUnlock: 20,
+      landTitle: 'Store',
       rewardLabel: '15m',
       infinityMinutes: 15,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 20,
-      landTitle: 'Frozen',
-      rewardLabel: 'Frozen BG',
+      nextLevelUnlock: 30,
+      landTitle: 'Deep Sea',
+      rewardLabel: 'Deep Sea BG',
       bgId: 1,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 30,
-      landTitle: 'Frozen',
+      nextLevelUnlock: 40,
+      landTitle: 'Deep Sea',
       rewardLabel: '50',
       coins: 50,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 40,
-      landTitle: 'Frozen',
+      nextLevelUnlock: 50,
+      landTitle: 'Deep Sea',
       rewardLabel: '15m',
       infinityMinutes: 15,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 50,
-      landTitle: 'Jungle',
-      rewardLabel: 'Jungle BG',
+      nextLevelUnlock: 60,
+      landTitle: 'Meadow',
+      rewardLabel: 'Meadow BG',
       bgId: 2,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 60,
-      landTitle: 'Jungle',
+      nextLevelUnlock: 75,
+      landTitle: 'Meadow',
       rewardLabel: 'x1',
-      boosterType: BoosterType.shuffle,
+      boosterType: BoosterType.timeFreeze,
       boosterCount: 1,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 75,
-      landTitle: 'Jungle',
+      nextLevelUnlock: 90,
+      landTitle: 'Meadow',
       rewardLabel: '100',
       coins: 100,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 90,
-      landTitle: 'Jungle',
+      nextLevelUnlock: 100,
+      landTitle: 'Meadow',
       rewardLabel: '30m',
       infinityMinutes: 30,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 100,
-      landTitle: 'Desert',
-      rewardLabel: 'Desert BG',
+      nextLevelUnlock: 125,
+      landTitle: 'Factory',
+      rewardLabel: 'Factory BG',
       bgId: 3,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 125,
-      landTitle: 'Desert',
+      nextLevelUnlock: 150,
+      landTitle: 'Factory',
       rewardLabel: '100',
       coins: 100,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 150,
-      landTitle: 'Desert',
+      nextLevelUnlock: 175,
+      landTitle: 'Factory',
       rewardLabel: '30m',
       infinityMinutes: 30,
     ),
     JourneyMilestoneConfig(
       levelUnlock: 175,
-      landTitle: 'Desert',
+      nextLevelUnlock: 200,
+      landTitle: 'Factory',
       rewardLabel: 'x1',
       boosterType: BoosterType.levelUp,
       boosterCount: 1,
+    ),
+    JourneyMilestoneConfig(
+      levelUnlock: 200,
+      nextLevelUnlock: 200,
+      landTitle: 'Sky',
+      rewardLabel: 'Sky BG',
+      bgId: 4,
     ),
   ];
 

@@ -572,7 +572,7 @@ SPEC CHECKSUMS:
   PromisesObjC: 752c3227f599e3467650e47ea36f433eeb10c273
   PromisesSwift: 217dea0fd5d2ad65222a109c48698add13cc1c5b
   PurchaseConnector: 133a2818cf0c5aad7c81d1e7232ef9721221483e
-  shared_preferences_foundation: 9a36184bb1299692bf7b972bd6c60ab373084504
+  shared_preferences_foundation: 5086985c1d43c5ba4d5e69a4e8083a389e2909e6
   UnityAds: caaccd3367f77a9a64b061404c5cc8eb2df20103
   UnityCoherenceLib: 9f7a49d0b53897b6627ad2ecf3b8369d015c66f4
   VungleAds: b35408054cb252a1c1df22cedbd0275ed116d79e

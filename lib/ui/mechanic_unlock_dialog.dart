@@ -214,6 +214,7 @@ class BoosterIconWidget extends StatelessWidget {
       width: size,
       height: size,
       fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
     );
   }
 }
@@ -971,8 +972,8 @@ class _PowerUpFreeUnlockOverlayState extends State<PowerUpFreeUnlockOverlay>
                               controller: _idleCtrl,
                               iconAsset: info.iconAsset,
                               boosterType: info.boosterType,
-                              iconUnityWidth: 320,
-                              iconUnityHeight: 320,
+                              iconUnityWidth: 290,
+                              iconUnityHeight: 290,
                             ),
                           ),
                         ),
@@ -1128,6 +1129,7 @@ class _FtueHeroIllustration extends StatelessWidget {
                         width: ux(context, iconUnityWidth),
                         height: ux(context, iconUnityHeight),
                         fit: BoxFit.contain,
+                        filterQuality: FilterQuality.high,
                       ),
               ),
             ],

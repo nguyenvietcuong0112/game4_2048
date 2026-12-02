@@ -59,6 +59,8 @@ class AdsManager {
   static bool _hasShownFirstInter = false;
   static bool _isBannerLoaded = false;
   static bool _isBannerRequested = false;
+  static String _lastBannerPlacement = 'home';
+  static int _lastBannerLevel = 1;
   static Timer? _retryLoadTimer;
   static int _rewardedRetryAttempt = 0;
   static final List<StreamSubscription> _subscriptions = [];
@@ -101,6 +103,9 @@ class AdsManager {
 
     FGSDK.isInit().then((ready) {
       debugPrint('[AdsManager] 🟢 FGSDK.isInit() status -> $ready');
+      if (ready && _isBannerRequested && !_isBannerLoaded && areNonRewardedAdsAllowed) {
+        showBanner(_lastBannerPlacement, level: _lastBannerLevel);
+      }
     }).catchError((e) {
       debugPrint('[AdsManager] 🔴 FGSDK.isInit() error -> $e');
     });
@@ -199,24 +204,19 @@ class AdsManager {
     // Track Banner loading / visibility lifecycle
     _subscriptions.add(FGSDK.onBannerLoaded.listen((info) {
       debugPrint('[AdsManager] ✅ onBannerLoaded: placement=${info.placement}, network=${info.networkName}');
-      _isBannerLoaded = true;
-      _syncBannerVisibility();
+      handleBannerLoadedEvent();
     }));
     _subscriptions.add(FGSDK.onBannerShown.listen((info) {
       debugPrint('[AdsManager] 📺 onBannerShown: placement=${info.placement}, network=${info.networkName}');
-      _isBannerLoaded = true;
-      _syncBannerVisibility();
+      handleBannerShownEvent();
     }));
     _subscriptions.add(FGSDK.onBannerFailedToLoad.listen((info) {
       debugPrint('[AdsManager] ❌ onBannerFailedToLoad: placement=${info.placement}, network=${info.networkName}');
-      _isBannerLoaded = false;
-      _syncBannerVisibility();
+      handleBannerFailedToLoadEvent();
     }));
     _subscriptions.add(FGSDK.onBannerHidden.listen((info) {
       debugPrint('[AdsManager] 🙈 onBannerHidden: placement=${info.placement}');
-      _isBannerRequested = false;
-      _isBannerLoaded = false;
-      _syncBannerVisibility();
+      handleBannerHiddenEvent();
     }));
 
     // Preload rewarded ad
@@ -683,8 +683,11 @@ class AdsManager {
 
   // ── Banner Ads ─────────────────────────────────────────────────────────────
   static void showBanner(String placement, {int level = 1}) {
+    _lastBannerPlacement = placement;
+    _lastBannerLevel = level;
     if (!areNonRewardedAdsAllowed) {
       _isBannerRequested = false;
+      _isBannerLoaded = false;
       _syncBannerVisibility();
       return;
     }
@@ -697,6 +700,14 @@ class AdsManager {
     _syncBannerVisibility();
   }
 
+  /// Requests the banner only when non-rewarded ads are allowed and the banner
+  /// is not already active, avoiding redundant native reloads.
+  static void ensureBannerShown(String placement, {int level = 1}) {
+    if (!areNonRewardedAdsAllowed) return;
+    if (_isBannerRequested && _isBannerLoaded) return;
+    showBanner(placement, level: level);
+  }
+
   static void hideBanner() {
     _isBannerRequested = false;
     _isBannerLoaded = false;
@@ -707,6 +718,72 @@ class AdsManager {
     } catch (e) {
       debugPrint('[AdsManager] Error hiding banner: $e');
     }
+  }
+
+  @visibleForTesting
+  static void handleBannerLoadedEvent() {
+    if (!areNonRewardedAdsAllowed || !_isBannerRequested) {
+      _isBannerLoaded = false;
+      _syncBannerVisibility();
+      if (enableAds) {
+        try {
+          FGSDK.hideBanner();
+        } catch (e) {
+          debugPrint('[AdsManager] Error hiding unrequested loaded banner: $e');
+        }
+      }
+      return;
+    }
+    _isBannerLoaded = true;
+    _syncBannerVisibility();
+  }
+
+  @visibleForTesting
+  static void handleBannerShownEvent() {
+    if (!areNonRewardedAdsAllowed || !_isBannerRequested) {
+      _isBannerLoaded = false;
+      _syncBannerVisibility();
+      if (enableAds) {
+        try {
+          FGSDK.hideBanner();
+        } catch (e) {
+          debugPrint('[AdsManager] Error hiding unrequested shown banner: $e');
+        }
+      }
+      return;
+    }
+    _isBannerLoaded = true;
+    _syncBannerVisibility();
+  }
+
+  @visibleForTesting
+  static void handleBannerFailedToLoadEvent() {
+    // Native AdMob/MAX auto-refresh keeps displaying the previously loaded
+    // banner view even when a background reload fails. Dropping the nav bar
+    // clearance here causes the still-visible banner to overlap the nav bar.
+    if (_isBannerRequested && _isBannerLoaded) {
+      return;
+    }
+    _isBannerLoaded = false;
+    _syncBannerVisibility();
+  }
+
+  @visibleForTesting
+  static void handleBannerHiddenEvent() {
+    // Do NOT clear `_isBannerRequested` here: an async `onBannerHidden` from
+    // an older `hideBanner()` call can arrive after a newer `showBanner()`.
+    if (_isBannerRequested && areNonRewardedAdsAllowed) {
+      if (enableAds) {
+        try {
+          FGSDK.showBanner(_lastBannerPlacement, 'classic', _lastBannerLevel);
+        } catch (e) {
+          debugPrint('[AdsManager] Error restoring banner after stale hide: $e');
+        }
+      }
+      return;
+    }
+    _isBannerLoaded = false;
+    _syncBannerVisibility();
   }
 
   static void _recordAdCompleted() {

@@ -356,32 +356,30 @@ class UnityTextMaterial {
     this.outerStrokeColor,
     this.outerStrokeRatio = 0.0,
     required this.underlayColor,
-    this.underlayYRatio = 0.065,
+    this.underlayYRatio = 0.045,
     this.letterSpacing = 0.2,
     this.fontFamily = 'Baloo2',
     this.fontWeight = FontWeight.w800,
   });
 
-  /// `Baloo2_ExtraBold_Popup_Title` (`_FaceColor=#FFFFFF`, `_OutlineColor=#043C92` `w=0.075`,
-  /// `_UnderlayColor=#01358C` `dilate=0.095` `offsetY=-0.127`).
+  /// `Baloo2_ExtraBold_Popup_Title` (`_FaceColor=#FFFFFF`, `_OutlineColor=#043C92`).
   static const popupTitle = UnityTextMaterial(
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF043C92),
-    strokeRatio: 0.145,
+    strokeRatio: 0.105,
     underlayColor: Color(0xFF01358C),
-    underlayYRatio: 0.062,
+    underlayYRatio: 0.028,
   );
 
-  /// `Baloo2_ExtraBold_OutOfTime` (`_FaceColor=#FFFFFF`, `_OutlineColor=#285FB9` `w=0.085`,
-  /// `_UnderlayColor=#000000` `offsetY=-0.13`).
+  /// `Baloo2_ExtraBold_OutOfTime` (`_FaceColor=#FFFFFF`, `_OutlineColor=#285FB9`).
   static const outOfTime = UnityTextMaterial(
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF285FB9),
-    strokeRatio: 0.155,
-    underlayColor: Color(0xFF000000),
-    underlayYRatio: 0.065,
+    strokeRatio: 0.105,
+    underlayColor: Color(0xCC000000),
+    underlayYRatio: 0.030,
   );
 
   /// `Baloo2_ExtraBold_LevelCounter.json` (`Level 20` top-right HUD)
@@ -389,49 +387,49 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFD9E8FF),
     strokeColor: Color(0xFF043C92),
-    strokeRatio: 0.145,
+    strokeRatio: 0.105,
     underlayColor: Color(0xB800144A),
-    underlayYRatio: 0.065,
+    underlayYRatio: 0.028,
   );
 
-  /// `Baloo2_ExtraBold_CTA_Green_Text` (`_OutlineColor=#027C05` `w=0.08`, `_UnderlayDilate=0.221`, `_UnderlayOffsetY=-0.358`)
+  /// `Baloo2_ExtraBold_CTA_Green_Text` (`_OutlineColor=#027C05`)
   static const ctaGreen = UnityTextMaterial(
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
-    strokeColor: Color(0xFF027C05),
-    strokeRatio: 0.165,
-    underlayColor: Color(0xFF027C05),
-    underlayYRatio: 0.105,
+    strokeColor: Color(0xFF026B04),
+    strokeRatio: 0.105,
+    underlayColor: Color(0xFF014D03),
+    underlayYRatio: 0.028,
   );
 
-  /// `Baloo2_ExtraBold_CTA_Blue_Text` (`_OutlineColor=#295FB9` `w=0.08`, `_UnderlayDilate=0.221`, `_UnderlayOffsetY=-0.358`)
+  /// `Baloo2_ExtraBold_CTA_Blue_Text` (`_OutlineColor=#295FB9`)
   static const ctaBlue = UnityTextMaterial(
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF295FB9),
-    strokeRatio: 0.165,
-    underlayColor: Color(0xFF2A5FB9),
-    underlayYRatio: 0.105,
+    strokeRatio: 0.105,
+    underlayColor: Color(0xFF1F4791),
+    underlayYRatio: 0.028,
   );
 
-  /// `Baloo2_ExtraBold_CTA_Red_Text` (`_OutlineColor=#83001E` `w=0.08`, `_UnderlayDilate=0.089`, `_UnderlayOffsetY=-0.179`)
+  /// `Baloo2_ExtraBold_CTA_Red_Text` (`_OutlineColor=#83001E`)
   static const ctaRed = UnityTextMaterial(
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF83001E),
-    strokeRatio: 0.165,
-    underlayColor: Color(0xFF83001E),
-    underlayYRatio: 0.082,
+    strokeRatio: 0.105,
+    underlayColor: Color(0xFF630016),
+    underlayYRatio: 0.028,
   );
 
-  /// `Baloo2_ExtraBold_CTA_Gray_Text` (`_OutlineColor=#354953` `w=0.08`, `_UnderlayDilate=0.221`, `_UnderlayOffsetY=-0.358`)
+  /// `Baloo2_ExtraBold_CTA_Gray_Text` (`_OutlineColor=#354953`)
   static const ctaGray = UnityTextMaterial(
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF354953),
-    strokeRatio: 0.165,
-    underlayColor: Color(0xFF354953),
-    underlayYRatio: 0.105,
+    strokeRatio: 0.105,
+    underlayColor: Color(0xFF26363E),
+    underlayYRatio: 0.028,
   );
 
   /// `Baloo2_ExtraBold_CTA_Yellow_Text.json` (`Ice Blocks`, `Dud Blocks`, `Level Up` FTUE title)
@@ -439,22 +437,21 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFF886),
     faceBottom: Color(0xFFFFC900),
     strokeColor: Color(0xFFDC6310),
-    strokeRatio: 0.175,
+    strokeRatio: 0.105,
     outerStrokeColor: Color(0xFFA12C01),
-    outerStrokeRatio: 0.22,
+    outerStrokeRatio: 0.130,
     underlayColor: Color(0xCC5A1200),
-    underlayYRatio: 0.095,
+    underlayYRatio: 0.030,
   );
 
   /// `Baloo2_ExtraBold_Brown_Text.json` + `Gradient_Title_Light.png` (`AMAZING!` on `Banner_Gold.png`)
-  /// Exact `_OutlineWidth: 0.061` thin crisp `#761400` stroke + `-0.173` `#621100` underlay!
   static const bannerBrown = UnityTextMaterial(
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFE5B4),
     strokeColor: Color(0xFF761400),
-    strokeRatio: 0.118,
+    strokeRatio: 0.10,
     underlayColor: Color(0xFF621100),
-    underlayYRatio: 0.070,
+    underlayYRatio: 0.028,
     letterSpacing: 0.4,
   );
 
@@ -463,11 +460,11 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFDE82),
     strokeColor: Color(0xFFDD6237),
-    strokeRatio: 0.135,
+    strokeRatio: 0.105,
     outerStrokeColor: Color(0xFF9F1B00),
-    outerStrokeRatio: 0.185,
-    underlayColor: Color(0xE0000000),
-    underlayYRatio: 0.105,
+    outerStrokeRatio: 0.132,
+    underlayColor: Color(0xCC000000),
+    underlayYRatio: 0.030,
     fontFamily: 'PoetsenOne',
     fontWeight: FontWeight.w400,
   );
@@ -477,9 +474,9 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF0436C4),
-    strokeRatio: 0.185,
+    strokeRatio: 0.105,
     underlayColor: Color(0x66011C6E),
-    underlayYRatio: 0.035,
+    underlayYRatio: 0.024,
   );
 
   /// Red power-up count badge (`PowerUp_Amount.png`)
@@ -487,9 +484,9 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF7B0C0C),
-    strokeRatio: 0.16,
+    strokeRatio: 0.105,
     underlayColor: Color(0xAA400202),
-    underlayYRatio: 0.06,
+    underlayYRatio: 0.026,
   );
 
   /// Win coin pile amount (`60` on `Victory.png`)
@@ -497,20 +494,19 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFF8EA),
     strokeColor: Color(0xFF3A200B),
-    strokeRatio: 0.175,
+    strokeRatio: 0.105,
     underlayColor: Color(0xCC241104),
-    underlayYRatio: 0.065,
+    underlayYRatio: 0.028,
   );
 
-  /// `Baloo2_ExtraBold_Navigation_Bar_Label_Brown` (`-1` on `Icon_BrokenLife.png`:
-  /// `_OutlineColor=#610000` `w=0.12`, `_UnderlayColor=#470009` `dilate=0.15` `offsetY=-0.399`)
+  /// `Baloo2_ExtraBold_Navigation_Bar_Label_Brown` (`-1` on `Icon_BrokenLife.png`)
   static const brownCounter = UnityTextMaterial(
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF610000),
-    strokeRatio: 0.195,
+    strokeRatio: 0.105,
     underlayColor: Color(0xFF470009),
-    underlayYRatio: 0.115,
+    underlayYRatio: 0.030,
   );
 
   /// `Baloo2_ExtraBold_Tutorial_Text.json` (Tutorial text & FTUE subtitles)
@@ -518,11 +514,11 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFF2F7FF),
     strokeColor: Color(0xFF295FB9),
-    strokeRatio: 0.17,
+    strokeRatio: 0.105,
     outerStrokeColor: Color(0xFF031037),
-    outerStrokeRatio: 0.23,
+    outerStrokeRatio: 0.135,
     underlayColor: Color(0xCC000938),
-    underlayYRatio: 0.085,
+    underlayYRatio: 0.030,
   );
 
   /// `Baloo2_ExtraBold_DarkStroke.json` (`Loading 56%` on Splash / Transition)
@@ -530,9 +526,9 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFEAF2FF),
     strokeColor: Color(0xCC000000),
-    strokeRatio: 0.18,
+    strokeRatio: 0.105,
     underlayColor: Color(0x88000000),
-    underlayYRatio: 0.06,
+    underlayYRatio: 0.028,
   );
 
   /// Top-Center Combo Progress Bar label (`Combo x1` on `progress_combo_bg.png` / `progress_combo_fg.png`)
@@ -540,9 +536,9 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF04143D),
-    strokeRatio: 0.19,
+    strokeRatio: 0.105,
     underlayColor: Color(0xCC000824),
-    underlayYRatio: 0.08,
+    underlayYRatio: 0.028,
     letterSpacing: 0.2,
   );
 
@@ -551,9 +547,9 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFFFFFFF),
     strokeColor: Color(0xFF8B4200),
-    strokeRatio: 0.165,
+    strokeRatio: 0.105,
     underlayColor: Color(0xFF6B3100),
-    underlayYRatio: 0.095,
+    underlayYRatio: 0.028,
   );
 
   /// Compact high-contrast white label inside `Powerup_Base_Locked.png` (`"Lv.17"` / `"Lv.27"` below padlock)
@@ -561,9 +557,9 @@ class UnityTextMaterial {
     faceTop: Color(0xFFFFFFFF),
     faceBottom: Color(0xFFF4F7FB),
     strokeColor: Color(0xFF26303D),
-    strokeRatio: 0.18,
+    strokeRatio: 0.105,
     underlayColor: Color(0xCC161C24),
-    underlayYRatio: 0.08,
+    underlayYRatio: 0.028,
     letterSpacing: 0.1,
   );
 }
@@ -593,28 +589,60 @@ class UnitySdfText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fs = ux(context, unityFontSize);
-    final weightVal = material.fontWeight.value.toDouble();
-    final variations = material.fontFamily == 'Baloo2'
-        ? [FontVariation('wght', weightVal)]
-        : null;
+    final isBaloo = material.fontFamily == 'Baloo2';
+    final effectiveWeight = isBaloo && material.fontWeight == FontWeight.w900
+        ? FontWeight.w800
+        : material.fontWeight;
+    final weightVal = isBaloo
+        ? effectiveWeight.value.clamp(400, 800).toDouble()
+        : effectiveWeight.value.toDouble();
+    final variations = isBaloo ? [FontVariation('wght', weightVal)] : null;
+    final resolvedSpacing = letterSpacing ?? material.letterSpacing;
+    final textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
 
     TextStyle baseStyle({Paint? foreground, Color? color}) => TextStyle(
+          inherit: false,
           fontFamily: material.fontFamily,
           fontSize: fs,
-          fontWeight: material.fontWeight,
+          fontWeight: effectiveWeight,
           fontVariations: variations,
-          letterSpacing: letterSpacing ?? material.letterSpacing,
+          letterSpacing: resolvedSpacing,
           height: 1.08,
           decoration: TextDecoration.none,
           foreground: foreground,
           color: color,
         );
 
-    final innerSw = (fs * material.strokeRatio).clamp(1.2, 22.0);
+    final innerSw = (fs * material.strokeRatio).clamp(1.2, 18.0);
     final outerSw = material.outerStrokeColor != null
-        ? (fs * material.outerStrokeRatio).clamp(innerSw + 0.8, 28.0)
+        ? (fs * material.outerStrokeRatio).clamp(innerSw + 0.6, 22.0)
         : innerSw;
     final dropY = fs * material.underlayYRatio;
+
+    if (singleTextNode) {
+      return CustomPaint(
+        painter: _UnitySdfOutlinePainter(
+          text: text,
+          fontSize: fs,
+          material: material,
+          effectiveWeight: effectiveWeight,
+          variations: variations,
+          textAlign: textAlign,
+          textDirection: textDirection,
+          maxLines: maxLines,
+          letterSpacing: resolvedSpacing,
+        ),
+        // Transparent Text preserves layout dimensions & single-widget `find.text` lookup
+        // while `_UnitySdfOutlinePainter` draws strokes + face from the exact same TextPainter.
+        child: Text(
+          text,
+          textAlign: textAlign,
+          maxLines: maxLines,
+          textScaler: TextScaler.noScaling,
+          style: baseStyle(color: const Color(0x00000000)),
+        ),
+      );
+    }
 
     final Widget faceText;
     if (material.faceTop != material.faceBottom) {
@@ -622,6 +650,7 @@ class UnitySdfText extends StatelessWidget {
         text,
         textAlign: textAlign,
         maxLines: maxLines,
+        textScaler: TextScaler.noScaling,
         style: baseStyle(
           foreground: Paint()
             ..shader = ui.Gradient.linear(
@@ -636,19 +665,8 @@ class UnitySdfText extends StatelessWidget {
         text,
         textAlign: textAlign,
         maxLines: maxLines,
+        textScaler: TextScaler.noScaling,
         style: baseStyle(color: material.faceTop),
-      );
-    }
-
-    if (singleTextNode) {
-      return CustomPaint(
-        painter: _UnitySdfOutlinePainter(
-          text: text,
-          fontSize: fs,
-          material: material,
-          letterSpacing: letterSpacing ?? material.letterSpacing,
-        ),
-        child: faceText,
       );
     }
 
@@ -664,11 +682,13 @@ class UnitySdfText extends StatelessWidget {
               text,
               textAlign: textAlign,
               maxLines: maxLines,
+              textScaler: TextScaler.noScaling,
               style: baseStyle(
                 foreground: Paint()
                   ..style = PaintingStyle.stroke
-                  ..strokeWidth = outerSw
+                  ..strokeWidth = innerSw
                   ..strokeJoin = StrokeJoin.round
+                  ..strokeCap = StrokeCap.round
                   ..color = material.underlayColor,
               ),
             ),
@@ -680,11 +700,13 @@ class UnitySdfText extends StatelessWidget {
             text,
             textAlign: textAlign,
             maxLines: maxLines,
+            textScaler: TextScaler.noScaling,
             style: baseStyle(
               foreground: Paint()
                 ..style = PaintingStyle.stroke
                 ..strokeWidth = outerSw
                 ..strokeJoin = StrokeJoin.round
+                ..strokeCap = StrokeCap.round
                 ..color = material.outerStrokeColor!,
             ),
           ),
@@ -694,11 +716,13 @@ class UnitySdfText extends StatelessWidget {
           text,
           textAlign: textAlign,
           maxLines: maxLines,
+          textScaler: TextScaler.noScaling,
           style: baseStyle(
             foreground: Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = innerSw
               ..strokeJoin = StrokeJoin.round
+              ..strokeCap = StrokeCap.round
               ..color = material.strokeColor,
           ),
         ),
@@ -714,64 +738,108 @@ class _UnitySdfOutlinePainter extends CustomPainter {
   final String text;
   final double fontSize;
   final UnityTextMaterial material;
+  final FontWeight effectiveWeight;
+  final List<FontVariation>? variations;
+  final TextAlign textAlign;
+  final TextDirection textDirection;
+  final int? maxLines;
   final double letterSpacing;
 
   const _UnitySdfOutlinePainter({
     required this.text,
     required this.fontSize,
     required this.material,
+    required this.effectiveWeight,
+    required this.variations,
+    required this.textAlign,
+    required this.textDirection,
+    required this.maxLines,
     required this.letterSpacing,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
     if (text.isEmpty) return;
-    final weightVal = material.fontWeight.value.toDouble();
-    final variations = material.fontFamily == 'Baloo2'
-        ? [FontVariation('wght', weightVal)]
-        : null;
 
-    final innerSw = (fontSize * material.strokeRatio).clamp(1.2, 22.0);
+    final innerSw = (fontSize * material.strokeRatio).clamp(1.2, 18.0);
     final outerSw = material.outerStrokeColor != null
-        ? (fontSize * material.outerStrokeRatio).clamp(innerSw + 0.8, 28.0)
+        ? (fontSize * material.outerStrokeRatio).clamp(innerSw + 0.6, 22.0)
         : innerSw;
     final dropY = fontSize * material.underlayYRatio;
 
-    TextStyle strokeStyle(double width, Color color) => TextStyle(
+    TextStyle layerStyle({Paint? foreground, Color? color}) => TextStyle(
+          inherit: false,
           fontFamily: material.fontFamily,
           fontSize: fontSize,
-          fontWeight: material.fontWeight,
+          fontWeight: effectiveWeight,
           fontVariations: variations,
           letterSpacing: letterSpacing,
           height: 1.08,
+          decoration: TextDecoration.none,
+          foreground: foreground,
+          color: color,
+        );
+
+    final tp = TextPainter(
+      textAlign: textAlign,
+      maxLines: maxLines,
+      textDirection: textDirection,
+      textScaler: TextScaler.noScaling,
+    );
+
+    void paintStrokeLayer(double width, Color color, double dy) {
+      tp.text = TextSpan(
+        text: text,
+        style: layerStyle(
           foreground: Paint()
             ..style = PaintingStyle.stroke
             ..strokeWidth = width
             ..strokeJoin = StrokeJoin.round
+            ..strokeCap = StrokeCap.round
             ..color = color,
-        );
-
-    final tp = TextPainter(textDirection: TextDirection.ltr);
-
-    void paintLayer(double width, Color color, double dy) {
-      tp.text = TextSpan(text: text, style: strokeStyle(width, color));
-      tp.layout();
+        ),
+      );
+      tp.layout(minWidth: size.width, maxWidth: size.width);
       tp.paint(
         canvas,
         Offset(
-          (size.width - tp.width) * 0.5,
+          0.0,
           (size.height - tp.height) * 0.5 + dy,
         ),
       );
     }
 
     if (dropY > 0.2) {
-      paintLayer(outerSw, material.underlayColor, dropY);
+      paintStrokeLayer(innerSw, material.underlayColor, dropY);
     }
     if (material.outerStrokeColor != null) {
-      paintLayer(outerSw, material.outerStrokeColor!, 0.0);
+      paintStrokeLayer(outerSw, material.outerStrokeColor!, 0.0);
     }
-    paintLayer(innerSw, material.strokeColor, 0.0);
+    paintStrokeLayer(innerSw, material.strokeColor, 0.0);
+
+    // Paint face fill from the exact same TextPainter geometry so stroke & fill never drift.
+    final TextStyle faceStyle;
+    if (material.faceTop != material.faceBottom) {
+      faceStyle = layerStyle(
+        foreground: Paint()
+          ..shader = ui.Gradient.linear(
+            Offset(0, fontSize * 0.12),
+            Offset(0, fontSize * 0.98),
+            [material.faceTop, material.faceBottom],
+          ),
+      );
+    } else {
+      faceStyle = layerStyle(color: material.faceTop);
+    }
+    tp.text = TextSpan(text: text, style: faceStyle);
+    tp.layout(minWidth: size.width, maxWidth: size.width);
+    tp.paint(
+      canvas,
+      Offset(
+        0.0,
+        (size.height - tp.height) * 0.5,
+      ),
+    );
   }
 
   @override
@@ -779,6 +847,10 @@ class _UnitySdfOutlinePainter extends CustomPainter {
     return old.text != text ||
         old.fontSize != fontSize ||
         old.material != material ||
+        old.effectiveWeight != effectiveWeight ||
+        old.textAlign != textAlign ||
+        old.textDirection != textDirection ||
+        old.maxLines != maxLines ||
         old.letterSpacing != letterSpacing;
   }
 }
@@ -1749,4 +1821,23 @@ class UnityCoinsWidget extends StatelessWidget {
   }
 }
 
+/// Unbounded linear-time cycle [Simulation] advancing `1.0` per [cycleDuration].
+/// Use with `AnimationController.unbounded(vsync: this)..animateWith(...)` for ambient loops
+/// so non-integer frequency multipliers (sway, sunburst rays, butterflies, confetti) never snap
+/// back on a `1.0 -> 0.0` wrap-around reset.
+class ContinuousCycleSimulation extends Simulation {
+  final double _cyclesPerSecond;
+
+  ContinuousCycleSimulation({required Duration cycleDuration})
+      : _cyclesPerSecond = 1000000.0 / math.max(1, cycleDuration.inMicroseconds);
+
+  @override
+  double x(double time) => time * _cyclesPerSecond;
+
+  @override
+  double dx(double time) => _cyclesPerSecond;
+
+  @override
+  bool isDone(double time) => false;
+}
 

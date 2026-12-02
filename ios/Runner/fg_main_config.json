@@ -110,7 +110,7 @@
         "AppOpen": {
           "AdUnitID": "",
           "IsAutoLoad": false,
-          "EnableAds": true
+          "EnableAds": false
         },
         "MRec": {
           "AdUnitID": "",

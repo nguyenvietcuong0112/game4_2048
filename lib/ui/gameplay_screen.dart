@@ -58,6 +58,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   late final AnimationController _levelTransitionCtrl;
 
   bool _showWinOverlay = false;
+  bool _isBloomCongratsOpen = false;
   bool _showLoseOverlay = false;
   bool _loseInFailedStage = false;
   bool _losePeekingBoard = false;
@@ -68,6 +69,7 @@ class _GameplayScreenState extends State<GameplayScreen>
   bool _heartSpentForCurrentAttempt = false;
   BoosterType? _buyPopupBooster; // null = closed, or active booster buy popup
   bool _settingsOpen = false;
+  bool _shopModalOpen = false;
   bool _cheatOpen = false;
   bool _hideCheatHudButton = false;
   int _lastDisplayComboCount = 1;
@@ -300,6 +302,7 @@ class _GameplayScreenState extends State<GameplayScreen>
         _showMoreLivesModal ||
         _buyPopupBooster != null ||
         _settingsOpen ||
+        _shopModalOpen ||
         _cheatOpen ||
         _activeMechanicModal != null;
     final canSuspendBoard = _showWinOverlay ||
@@ -308,12 +311,31 @@ class _GameplayScreenState extends State<GameplayScreen>
         _showMoreLivesModal ||
         _buyPopupBooster != null ||
         _settingsOpen ||
+        _shopModalOpen ||
         _cheatOpen;
     _game.setModalPauseState(
       modalPaused: modalPaused,
       canSuspendBoard: canSuspendBoard,
     );
     _syncLowTimerPulseTicker();
+  }
+
+  void _openShopModal() {
+    if (_shopModalOpen) return;
+    widget.audio.playClick();
+    setState(() {
+      _shopModalOpen = true;
+    });
+    _syncGamePauseState();
+  }
+
+  void _closeShopModal() {
+    if (!_shopModalOpen) return;
+    widget.audio.playClick();
+    setState(() {
+      _shopModalOpen = false;
+    });
+    _syncGamePauseState();
   }
 
   double _boosterHudOffsetUnity(String powerUpId) {
@@ -437,6 +459,7 @@ class _GameplayScreenState extends State<GameplayScreen>
       _activeLevel = level;
       _activeVaseAdvanceResult = null;
       _showWinOverlay = false;
+      _isBloomCongratsOpen = false;
       _showLoseOverlay = false;
       _loseInFailedStage = false;
       _losePeekingBoard = false;
@@ -510,6 +533,7 @@ class _GameplayScreenState extends State<GameplayScreen>
     setState(() {
       _activeVaseAdvanceResult = vaseAdvance;
       _showWinOverlay = true;
+      _isBloomCongratsOpen = false;
       _settingsOpen = false;
       _cheatOpen = false;
       _showExitRestartPopup = false;
@@ -548,12 +572,35 @@ class _GameplayScreenState extends State<GameplayScreen>
       _startLevel(nextBonus);
       return;
     }
-    final unlockedJourneyNow =
-        _activeLevel.number == PlayerProgressService.journeyUnlockLevel &&
-            !widget.progress.journeyUnlockedSeen;
+    final wonLv = _activeLevel.number;
     widget.progress.advanceToNextCampaignLevel();
-    if (unlockedJourneyNow && widget.onExitToHome != null) {
-      widget.progress.markPendingJourneyUnlockShowcase();
+    final journeyWin = widget.progress.processCampaignWinForJourney(wonLv);
+    final claimedM = journeyWin.claimedMilestone;
+    if (claimedM != null) {
+      if (claimedM.coins > 0) {
+        AnalyticsService.logEarnResource(
+          level: wonLv,
+          type: 'currency',
+          name: 'coins',
+          amount: claimedM.coins.toDouble(),
+          reason: 'journey',
+          balance: widget.progress.coins.toDouble(),
+        );
+      }
+      if (claimedM.boosterType != null && claimedM.boosterCount > 0) {
+        final bType = claimedM.boosterType!;
+        AnalyticsService.logEarnResource(
+          level: wonLv,
+          type: 'booster',
+          name: bType.analyticsName,
+          amount: claimedM.boosterCount.toDouble(),
+          reason: 'journey',
+          balance: widget.progress.boosterCount(bType).toDouble(),
+        );
+      }
+    }
+    if ((journeyWin.unlockedFeature || claimedM != null) &&
+        widget.onExitToHome != null) {
       widget.onExitToHome!();
       return;
     }
@@ -576,8 +623,40 @@ class _GameplayScreenState extends State<GameplayScreen>
     );
   }
 
+  void _logMilestoneExtraRewards(
+    VaseMilestoneConfig? cfg, {
+    required int multiplier,
+    required String reason,
+  }) {
+    if (cfg == null) return;
+    for (final b in cfg.rewardBoosters) {
+      final qty = b.count * multiplier;
+      if (qty <= 0) continue;
+      AnalyticsService.logEarnResource(
+        level: _activeLevel.number,
+        type: 'booster',
+        name: b.type.analyticsName,
+        amount: qty.toDouble(),
+        reason: reason,
+        balance: widget.progress.boosterCount(b.type).toDouble(),
+      );
+    }
+    if (cfg.rewardInfinityMinutes > 0) {
+      final mins = cfg.rewardInfinityMinutes * multiplier;
+      AnalyticsService.logEarnResource(
+        level: _activeLevel.number,
+        type: 'heart',
+        name: 'infinity_minutes',
+        amount: mins.toDouble(),
+        reason: reason,
+        balance: widget.progress.lives.toDouble(),
+      );
+    }
+  }
+
   Future<int> _handleMilestoneRewardX2Ad() async {
     int stagedCoins = 0;
+    final claimedCfg = _activeVaseAdvanceResult?.config;
     await AdsManager.showRewardedAd(
       placement: 'flower_bloom_x2',
       levelNumber: _activeLevel.number,
@@ -597,6 +676,11 @@ class _GameplayScreenState extends State<GameplayScreen>
               balance: (widget.progress.coins + stagedCoins).toDouble(),
             );
           }
+          _logMilestoneExtraRewards(
+            claimedCfg,
+            multiplier: 2,
+            reason: 'flower_bloom_x2_ad',
+          );
         }
       },
     );
@@ -1453,7 +1537,10 @@ class _GameplayScreenState extends State<GameplayScreen>
                                   opacity: hideBaseCoins ? 0.0 : 1.0,
                                   child: IgnorePointer(
                                     ignoring: hideBaseCoins,
-                                    child: _buildCoinsWidget(context),
+                                    child: _buildCoinsWidget(
+                                      context,
+                                      coinKey: const ValueKey('gameplay_coins_btn'),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -2139,11 +2226,24 @@ class _GameplayScreenState extends State<GameplayScreen>
           // 7b. Flying & Spinning `PowerUp_Shuffle.png` + Gentle Full-Screen Ripple Mist FX
           AnimatedBuilder(
             animation: _shuffleFlyCtrl,
-            builder: (context, _) {
+            child: Image.asset(
+              'assets/images/PowerUp_Shuffle.png',
+              key: const ValueKey('shuffle_flying_logo'),
+              fit: BoxFit.contain,
+              filterQuality: FilterQuality.medium,
+              gaplessPlayback: true,
+            ),
+            builder: (context, iconChild) {
               if (!_shuffleFlyCtrl.isAnimating && _shuffleFlyCtrl.value == 0.0) {
                 return const SizedBox.shrink();
               }
-              return _buildShuffleFlightFx(context, _shuffleFlyCtrl.value);
+              return RepaintBoundary(
+                child: _buildShuffleFlightFx(
+                  context,
+                  _shuffleFlyCtrl.value,
+                  iconChild!,
+                ),
+              );
             },
           ),
 
@@ -2283,7 +2383,7 @@ class _GameplayScreenState extends State<GameplayScreen>
               },
             ),
 
-          // 10. `PowerUpBuyView.prefab` (`x3` Coin Pack / `Watch` Ad `x1` for all 4 boosters)
+          // 10. `PowerUpBuyView.prefab` (`x1` Coin / `Watch` Ad `x1` for all 4 boosters)
           if (_buyPopupBooster != null)
             ListenableBuilder(
               listenable: widget.progress,
@@ -2301,12 +2401,13 @@ class _GameplayScreenState extends State<GameplayScreen>
                   isLevelUp: type == BoosterType.levelUp,
                   playerCoins: widget.progress.coins,
                   packCost: packCost,
+                  onCoinsTap: _openShopModal,
                   onInsufficientCoins: _handleInsufficientCoins,
                   onBuyPack: () {
                     if (widget.progress.buyPowerUpPack(
                       boosterType: type,
                       cost: packCost,
-                      count: 3,
+                      count: 1,
                     )) {
                       widget.audio.playCoinCollect();
                       AnalyticsService.logSpendResource(
@@ -2321,7 +2422,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                         level: _activeLevel.number,
                         type: 'booster',
                         name: type.analyticsName,
-                        amount: 3,
+                        amount: 1,
                         reason: 'buy_pack',
                         balance: widget.progress.boosterCount(type).toDouble(),
                       );
@@ -2417,12 +2518,19 @@ class _GameplayScreenState extends State<GameplayScreen>
               finalBlockNumber: _activeLevel.targetWinNumber,
               audio: widget.audio,
               onClaimMilestone: () {
+                if (_isBloomCongratsOpen) {
+                  setState(() => _isBloomCongratsOpen = false);
+                }
                 widget.progress.claimCurrentVaseMilestone();
                 widget.audio.playCoinCollect();
                 _coinBounceCtrl.forward(from: 0.0);
               },
               onStageMilestoneClaim: () {
+                if (_isBloomCongratsOpen) {
+                  setState(() => _isBloomCongratsOpen = false);
+                }
                 widget.audio.playClick();
+                final claimedCfg = _activeVaseAdvanceResult?.config;
                 final amount = widget.progress.stageCurrentVaseMilestoneClaim();
                 if (amount > 0) {
                   AnalyticsService.logEarnResource(
@@ -2434,10 +2542,18 @@ class _GameplayScreenState extends State<GameplayScreen>
                     balance: (widget.progress.coins + amount).toDouble(),
                   );
                 }
+                _logMilestoneExtraRewards(
+                  claimedCfg,
+                  multiplier: 1,
+                  reason: 'flower_bloom_reward',
+                );
                 return amount;
               },
               onWatchMilestoneRewardX2: _handleMilestoneRewardX2Ad,
               onBloomCongratsShown: () {
+                if (mounted && !_isBloomCongratsOpen) {
+                  setState(() => _isBloomCongratsOpen = true);
+                }
                 AnalyticsService.logPopupShow(
                   name: 'flower_bloom_congrats',
                   level: _activeLevel.number,
@@ -2538,7 +2654,8 @@ class _GameplayScreenState extends State<GameplayScreen>
             ),
 
           // 14. Elevated Top-Left `CoinsWidget` (`overrideSorting: true` during `WinGameplayView`, `LoseOverlay`, & `MoreLivesDialog`)
-          if (_showWinOverlay || _showLoseOverlay || _showMoreLivesModal)
+          if ((_showWinOverlay || _showLoseOverlay || _showMoreLivesModal) &&
+              !_isBloomCongratsOpen)
             SafeArea(
               child: Align(
                 alignment: Alignment.topLeft,
@@ -2553,10 +2670,24 @@ class _GameplayScreenState extends State<GameplayScreen>
                     opacity: (_showLoseOverlay && _losePeekingBoard) ? 0.0 : 1.0,
                     child: IgnorePointer(
                       ignoring: _showLoseOverlay && _losePeekingBoard,
-                      child: _buildCoinsWidget(context),
+                      child: _buildCoinsWidget(
+                        context,
+                        coinKey: const ValueKey('gameplay_elevated_coins_btn'),
+                      ),
                     ),
                   ),
                 ),
+              ),
+            ),
+
+          // 14a. Standalone In-Game Shop Overlay triggered by tapping Coins HUD
+          if (_shopModalOpen)
+            Positioned.fill(
+              child: ShopView(
+                key: const ValueKey('gameplay_shop_overlay'),
+                progress: widget.progress,
+                initialSection: ShopScrollSection.coins,
+                onClose: _closeShopModal,
               ),
             ),
 
@@ -2646,20 +2777,25 @@ class _GameplayScreenState extends State<GameplayScreen>
   }
 
   /// Redesigned `CoinsWidget` (`WidgetBase.png` + `Icon_Coin.png` + `PowerUp_Plus.png`).
-  Widget _buildCoinsWidget(BuildContext context) {
+  Widget _buildCoinsWidget(BuildContext context, {Key? coinKey}) {
     final isTutorialLevel1 =
         !_activeLevel.isBonus && _activeLevel.number == 1;
-    return ListenableBuilder(
-      listenable: Listenable.merge([widget.progress, _coinBounceCtrl]),
-      builder: (context, _) {
-        final t = _coinBounceCtrl.value;
-        final pulse = 1.0 + 0.14 * math.sin(t * math.pi);
-        return UnityCoinsWidget(
-          coins: widget.progress.coins,
-          scale: pulse,
-          showPlusBadge: !isTutorialLevel1 || _showWinOverlay,
-        );
-      },
+    return GestureDetector(
+      key: coinKey,
+      behavior: HitTestBehavior.opaque,
+      onTap: _openShopModal,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([widget.progress, _coinBounceCtrl]),
+        builder: (context, _) {
+          final t = _coinBounceCtrl.value;
+          final pulse = 1.0 + 0.14 * math.sin(t * math.pi);
+          return UnityCoinsWidget(
+            coins: widget.progress.coins,
+            scale: pulse,
+            showPlusBadge: !isTutorialLevel1 || _showWinOverlay,
+          );
+        },
+      ),
     );
   }
 
@@ -2999,6 +3135,7 @@ class _GameplayScreenState extends State<GameplayScreen>
                   'assets/images/PowerUp_TimeFreeze.png',
                   width: ux(context, 168),
                   height: ux(context, 168),
+                  filterQuality: FilterQuality.high,
                 ),
               ),
             ),
@@ -3028,9 +3165,15 @@ class _GameplayScreenState extends State<GameplayScreen>
     );
   }
 
-  /// Flying & spinning `PowerUp_Shuffle.png` from bottom Shuffle HUD button to screen center
-  /// paired with a light, dreamy full-screen spreading mist & soft pastel ripple wave.
-  Widget _buildShuffleFlightFx(BuildContext context, double t) {
+  /// Energetic 3-beat `PowerUp_Shuffle.png` choreography:
+  /// 1. `0.00 -> 0.28`: Arcs up from Shuffle HUD button leaving a cyan/gold comet trail.
+  /// 2. `0.28 -> 0.48`: Winds up & coils tight with inward 3-color vortex arcs.
+  /// 3. `0.48 -> 1.00`: Bursts outward right as `triggerShufflePowerUp()` fires with shockwave & sparkles.
+  Widget _buildShuffleFlightFx(
+    BuildContext context,
+    double t,
+    Widget iconChild,
+  ) {
     final screen = MediaQuery.sizeOf(context);
     final start = _boosterHudCenterScreen(
       context,
@@ -3038,74 +3181,90 @@ class _GameplayScreenState extends State<GameplayScreen>
     );
     final center = Offset(screen.width * 0.5, screen.height * 0.46);
 
-    // Stage 1 (`0.00 -> 0.30`): Fly smoothly up from HUD button to center
-    final flyT = (t / 0.30).clamp(0.0, 1.0);
+    final flyT = (t / 0.28).clamp(0.0, 1.0);
     final flyEased = Curves.easeOutCubic.transform(flyT);
     final ctrl = Offset(
-      start.dx + (center.dx - start.dx) * 0.35 + ux(context, 70),
+      start.dx + (center.dx - start.dx) * 0.35 + ux(context, 86),
       center.dy + (start.dy - center.dy) * 0.42,
     );
-    final om = 1.0 - flyEased;
-    final px = om * om * start.dx +
-        2 * om * flyEased * ctrl.dx +
-        flyEased * flyEased * center.dx;
-    final py = om * om * start.dy +
-        2 * om * flyEased * ctrl.dy +
-        flyEased * flyEased * center.dy;
 
-    // Spin smoothly ~2 full clockwise turns across the flight & peak dwell
-    final spinEase = Curves.easeInOutCubic.transform(t.clamp(0.0, 1.0));
-    final rotationRad = spinEase * math.pi * 4.0;
-
-    // Scale: pop up smoothly from HUD -> juicy float at center -> soft shrink out
-    double scale;
-    double logoAlpha = 1.0;
-    if (t < 0.30) {
-      scale = 0.58 + 0.96 * flyEased;
-    } else if (t < 0.72) {
-      final dwellT = ((t - 0.30) / 0.42).clamp(0.0, 1.0);
-      scale = 1.54 + 0.16 * math.sin(dwellT * math.pi);
-    } else {
-      final outT = ((t - 0.72) / 0.28).clamp(0.0, 1.0);
-      final outEase = Curves.easeInCubic.transform(outT);
-      scale = 1.54 - 0.96 * outEase;
-      logoAlpha = (1.0 - outEase).clamp(0.0, 1.0);
+    Offset evalFly(double u) {
+      final om = 1.0 - u;
+      return Offset(
+        om * om * start.dx + 2 * om * u * ctrl.dx + u * u * center.dx,
+        om * om * start.dy + 2 * om * u * ctrl.dy + u * u * center.dy,
+      );
     }
 
-    // Soft spreading wave starts right as the logo arrives at center (`t >= 0.24`)
-    final waveT = ((t - 0.24) / 0.76).clamp(0.0, 1.0);
-    final iconBasePx = ux(context, 168);
+    final logoPos = flyT < 1.0 ? evalFly(flyEased) : center;
+    final trailPoints = <Offset>[
+      if (t < 0.42)
+        for (int i = 1; i <= 5; i++)
+          evalFly(
+            Curves.easeOutCubic.transform((flyT - i * 0.065).clamp(0.0, 1.0)),
+          ),
+    ];
+
+    // Fast energetic spin (~3.5 full rotations) ramping rapidly through the t=0.48 burst
+    final spinEase = Curves.easeInOutCubic.transform(t.clamp(0.0, 1.0));
+    final rotationRad = spinEase * math.pi * 7.0;
+
+    // 3-beat scale: launch -> coil tight -> punchy burst overshoot at t=0.48 -> snap out
+    double scale;
+    double logoAlpha = 1.0;
+    if (t < 0.28) {
+      scale = 0.62 + 1.16 * Curves.easeOutBack.transform(flyT);
+    } else if (t < 0.46) {
+      final coilT =
+          Curves.easeInOutSine.transform(((t - 0.28) / 0.18).clamp(0.0, 1.0));
+      scale = 1.78 - 0.34 * coilT;
+    } else if (t < 0.58) {
+      final popT =
+          Curves.easeOutBack.transform(((t - 0.46) / 0.12).clamp(0.0, 1.0));
+      scale = 1.44 + 0.80 * popT;
+    } else if (t < 0.74) {
+      final holdT =
+          Curves.easeOut.transform(((t - 0.58) / 0.16).clamp(0.0, 1.0));
+      scale = 2.24 - 0.34 * holdT;
+    } else {
+      final outT =
+          Curves.easeInCubic.transform(((t - 0.74) / 0.26).clamp(0.0, 1.0));
+      scale = 1.90 - 1.38 * outT;
+      logoAlpha = (1.0 - outT).clamp(0.0, 1.0);
+    }
+
+    final iconBasePx = ux(context, 174);
 
     return IgnorePointer(
       child: Stack(
         children: [
-          if (waveT > 0.0)
-            Positioned.fill(
-              child: CustomPaint(
-                key: const ValueKey('shuffle_screen_wave_fx'),
-                painter: _ShuffleScreenWavePainter(
-                  center: center,
-                  progress: waveT,
-                  spinRad: rotationRad * 0.35,
-                ),
+          Positioned.fill(
+            child: CustomPaint(
+              key: const ValueKey('shuffle_screen_wave_fx'),
+              isComplex: true,
+              willChange: true,
+              painter: _ShuffleScreenWavePainter(
+                center: center,
+                progress: t,
+                spinRad: rotationRad * 0.42,
+                trailPoints: trailPoints,
               ),
             ),
+          ),
           if (logoAlpha > 0.01)
             Positioned(
-              left: px - iconBasePx * 0.5,
-              top: py - iconBasePx * 0.5,
+              left: logoPos.dx - iconBasePx * 0.5,
+              top: logoPos.dy - iconBasePx * 0.5,
               child: Opacity(
                 opacity: logoAlpha,
                 child: Transform.rotate(
                   angle: rotationRad,
                   child: Transform.scale(
                     scale: scale,
-                    child: Image.asset(
-                      'assets/images/PowerUp_Shuffle.png',
-                      key: const ValueKey('shuffle_flying_logo'),
+                    child: SizedBox(
                       width: iconBasePx,
                       height: iconBasePx,
-                      fit: BoxFit.contain,
+                      child: iconChild,
                     ),
                   ),
                 ),
@@ -3753,131 +3912,281 @@ class _SettingsAssetActionButtonState
   }
 }
 
-/// Delicate, airy full-screen spreading mist & pastel concentric ripple FX behind
-/// the spinning `PowerUp_Shuffle.png` emblem (intentionally subtle & non-glaring).
+/// High-energy 3-stage Shuffle VFX painter:
+/// 1. Glowing cyan/gold comet trail along the launch arc.
+/// 2. Contrasting backdrop focus + 3-color swirling vortex ribbons spiraling in & flinging out.
+/// 3. Bright 12-ray sunburst, double gold/cyan shockwave rings, and 28 star confetti at t >= 0.46.
 class _ShuffleScreenWavePainter extends CustomPainter {
   final Offset center;
   final double progress;
   final double spinRad;
+  final List<Offset> trailPoints;
 
   const _ShuffleScreenWavePainter({
     required this.center,
     required this.progress,
     required this.spinRad,
+    this.trailPoints = const [],
   });
+
+  static final Path _evenSunburstUnitPath = _buildSunburstUnitPath(even: true);
+  static final Path _oddSunburstUnitPath = _buildSunburstUnitPath(even: false);
+  static final Path _unitSparklePath = _buildUnitSparklePath();
+
+  static Path _buildSunburstUnitPath({required bool even}) {
+    final path = Path();
+    for (int i = 0; i < 12; i++) {
+      if (i.isEven != even) continue;
+      final theta = i * (math.pi / 6.0);
+      final cs = math.cos(theta);
+      final sn = math.sin(theta);
+      Offset rot(double x, double y) => Offset(x * cs - y * sn, x * sn + y * cs);
+      final c1 = rot(-0.13, -0.52);
+      final tip = rot(0.0, -1.0);
+      final c2 = rot(0.13, -0.52);
+      path
+        ..moveTo(0.0, 0.0)
+        ..quadraticBezierTo(c1.dx, c1.dy, tip.dx, tip.dy)
+        ..quadraticBezierTo(c2.dx, c2.dy, 0.0, 0.0)
+        ..close();
+    }
+    return path;
+  }
+
+  static Path _buildUnitSparklePath() {
+    return Path()
+      ..moveTo(0.0, -1.0)
+      ..quadraticBezierTo(0.22, -0.22, 1.0, 0.0)
+      ..quadraticBezierTo(0.22, 0.22, 0.0, 1.0)
+      ..quadraticBezierTo(-0.22, 0.22, -1.0, 0.0)
+      ..quadraticBezierTo(-0.22, -0.22, 0.0, -1.0)
+      ..close();
+  }
 
   @override
   void paint(Canvas canvas, Size size) {
     final t = progress.clamp(0.0, 1.0);
     if (t <= 0.0 || t >= 1.0) return;
 
-    final maxR = math.sqrt(size.width * size.width + size.height * size.height) * 0.72;
-    final expand = Curves.easeOutCubic.transform(t);
-    final envelope = t < 0.22
-        ? Curves.easeOut.transform(t / 0.22)
-        : (1.0 - Curves.easeInQuad.transform(((t - 0.22) / 0.78).clamp(0.0, 1.0)));
+    final maxR =
+        math.sqrt(size.width * size.width + size.height * size.height) * 0.72;
+    final minDim = math.min(size.width, size.height);
+    final fillPaint = Paint();
+    final strokePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
 
-    // 1. Light full-screen luminous mist wash spreading outward from center
-    final mistR = maxR * (0.18 + 0.96 * expand);
-    final mistRect = Rect.fromCircle(center: center, radius: mistR);
-    canvas.drawCircle(
-      center,
-      mistR,
-      Paint()
+    // 0. Glowing comet trail orbs behind the flying Shuffle icon during launch
+    if (trailPoints.isNotEmpty) {
+      final trailFade = t < 0.30 ? 1.0 : ((0.42 - t) / 0.12).clamp(0.0, 1.0);
+      for (int i = 0; i < trailPoints.length; i++) {
+        final frac = 1.0 - (i / trailPoints.length);
+        final pt = trailPoints[i];
+        final r = 17.0 * frac + 5.5;
+        final color = i.isEven
+            ? const Color(0xFF22D3EE)
+            : const Color(0xFFFFD633);
+        fillPaint.color = color.withValues(alpha: 0.20 * frac * trailFade);
+        canvas.drawCircle(pt, r * 1.70, fillPaint);
+        fillPaint.color = color.withValues(alpha: 0.44 * frac * trailFade);
+        canvas.drawCircle(pt, r * 1.05, fillPaint);
+        fillPaint.color = Colors.white.withValues(alpha: 0.65 * frac * trailFade);
+        canvas.drawCircle(pt, r * 0.48, fillPaint);
+      }
+    }
+
+    // 1. Dark-indigo contrast vignette so bright cyan/gold/pink VFX pops off the board
+    final vigEnv = t < 0.28
+        ? (t / 0.28)
+        : (t < 0.62 ? 1.0 : ((1.0 - t) / 0.38).clamp(0.0, 1.0));
+    if (vigEnv > 0.01) {
+      final vigPaint = Paint()
+        ..shader = RadialGradient(
+          center: Alignment(
+            (center.dx / size.width) * 2 - 1,
+            (center.dy / size.height) * 2 - 1,
+          ),
+          radius: 0.95,
+          colors: [
+            const Color(0x00110B2E),
+            const Color(0xFF0D0826).withValues(alpha: 0.30 * vigEnv),
+          ],
+        ).createShader(Offset.zero & size);
+      canvas.drawRect(Offset.zero & size, vigPaint);
+    }
+
+    // 2. Swirling 3-color vortex ribbons (t = 0.16 -> 0.74) around center
+    if (t > 0.16 && t < 0.74) {
+      final vt = ((t - 0.16) / 0.58).clamp(0.0, 1.0);
+      final vAlpha = vt < 0.25
+          ? (vt / 0.25)
+          : (1.0 - ((vt - 0.25) / 0.75)).clamp(0.0, 1.0);
+      final vortexRadius = minDim *
+          (t < 0.46
+              ? (0.42 -
+                  0.16 *
+                      Curves.easeInOut
+                          .transform(((t - 0.16) / 0.30).clamp(0.0, 1.0)))
+              : (0.26 +
+                  0.44 *
+                      Curves.easeOutCubic
+                          .transform(((t - 0.46) / 0.28).clamp(0.0, 1.0))));
+      const vortexColors = <Color>[
+        Color(0xFF22D3EE), // Cyan cube
+        Color(0xFFFFD633), // Yellow arrow
+        Color(0xFFFF4FA3), // Magenta cube
+      ];
+      for (int i = 0; i < 3; i++) {
+        final startA = spinRad * 2.2 + i * (math.pi * 2.0 / 3.0);
+        final rect = Rect.fromCircle(
+          center: center,
+          radius: vortexRadius * (0.88 + i * 0.08),
+        );
+        // Layered neon halo without GPU blur stall
+        strokePaint
+          ..strokeWidth = 22.0 * vAlpha + 4.0
+          ..color = vortexColors[i].withValues(alpha: 0.18 * vAlpha);
+        canvas.drawArc(rect, startA, math.pi * 0.74, false, strokePaint);
+        strokePaint
+          ..strokeWidth = 11.0 * vAlpha + 2.5
+          ..color = vortexColors[i].withValues(alpha: 0.50 * vAlpha);
+        canvas.drawArc(rect, startA, math.pi * 0.72, false, strokePaint);
+        strokePaint
+          ..strokeWidth = 4.2 * vAlpha + 1.2
+          ..color = Colors.white.withValues(alpha: 0.85 * vAlpha);
+        canvas.drawArc(rect, startA + 0.08, math.pi * 0.52, false, strokePaint);
+      }
+    }
+
+    // 3. Burst phase (t >= 0.44): sunburst aura, luminous flash, shockwaves, and confetti
+    final burstT = ((t - 0.44) / 0.56).clamp(0.0, 1.0);
+    if (burstT <= 0.0) return;
+
+    final expand = Curves.easeOutCubic.transform(burstT);
+    final envelope = burstT < 0.16
+        ? Curves.easeOut.transform(burstT / 0.16)
+        : (1.0 -
+            Curves.easeInQuad.transform(((burstT - 0.16) / 0.84).clamp(0.0, 1.0)));
+
+    // 3a. Luminous gold-cyan flash core & screen wash
+    if (envelope > 0.01) {
+      final mistR = maxR * (0.14 + 0.96 * expand);
+      final mistPaint = Paint()
         ..shader = RadialGradient(
           colors: [
-            const Color(0xFFFFF6D6).withValues(alpha: 0.22 * envelope),
-            const Color(0xFFA5F3FC).withValues(alpha: 0.14 * envelope),
-            const Color(0xFFFFE4A0).withValues(alpha: 0.07 * envelope),
+            const Color(0xFFFFFFFF).withValues(alpha: 0.44 * envelope),
+            const Color(0xFFFFE566).withValues(alpha: 0.32 * envelope),
+            const Color(0xFF22D3EE).withValues(alpha: 0.20 * envelope),
             const Color(0x00FFFFFF),
           ],
-          stops: const [0.0, 0.42, 0.78, 1.0],
-        ).createShader(mistRect),
-    );
+          stops: const [0.0, 0.26, 0.60, 1.0],
+        ).createShader(Rect.fromCircle(center: center, radius: mistR));
+      canvas.drawCircle(center, mistR, mistPaint);
+    }
 
-    // 2. Soft rotating 8-petal warm-gold aura right behind the spinning Shuffle icon
-    if (t < 0.75) {
-      final auraFade = (1.0 - (t / 0.75)).clamp(0.0, 1.0);
-      final auraAlpha = (envelope * auraFade * 0.24).clamp(0.0, 1.0);
-      final rayR = math.min(size.width, size.height) * (0.20 + 0.26 * expand);
-      canvas.save();
-      canvas.translate(center.dx, center.dy);
-      canvas.rotate(spinRad);
-      final rayPaint = Paint()
-        ..shader = RadialGradient(
-          colors: [
-            const Color(0xFFFFF3B0).withValues(alpha: auraAlpha),
-            const Color(0x00FFF3B0),
-          ],
-        ).createShader(Rect.fromCircle(center: Offset.zero, radius: rayR));
-      for (int i = 0; i < 8; i++) {
+    // 3b. Vivid 12-petal alternating gold & cyan sunburst rays batched into 2 draw calls
+    if (burstT < 0.80) {
+      final auraFade = (1.0 - (burstT / 0.80)).clamp(0.0, 1.0);
+      final auraAlpha = (envelope * auraFade * 0.60).clamp(0.0, 1.0);
+      if (auraAlpha > 0.01) {
+        final rayR = minDim * (0.24 + 0.38 * expand);
+        final unitCircle = Rect.fromCircle(center: Offset.zero, radius: 1.0);
         canvas.save();
-        canvas.rotate(i * (math.pi / 4.0));
-        final petal = Path()
-          ..moveTo(0, 0)
-          ..quadraticBezierTo(-rayR * 0.16, -rayR * 0.52, 0, -rayR)
-          ..quadraticBezierTo(rayR * 0.16, -rayR * 0.52, 0, 0)
-          ..close();
-        canvas.drawPath(petal, rayPaint);
+        canvas.translate(center.dx, center.dy);
+        canvas.rotate(spinRad * 1.4);
+        canvas.scale(rayR, rayR);
+        fillPaint.shader = RadialGradient(
+          colors: [
+            const Color(0xFFFFE066).withValues(alpha: auraAlpha),
+            const Color(0x00FFE066),
+          ],
+        ).createShader(unitCircle);
+        canvas.drawPath(_evenSunburstUnitPath, fillPaint);
+        fillPaint.shader = RadialGradient(
+          colors: [
+            const Color(0xFF38BDF8).withValues(alpha: auraAlpha),
+            const Color(0x0038BDF8),
+          ],
+        ).createShader(unitCircle);
+        canvas.drawPath(_oddSunburstUnitPath, fillPaint);
+        fillPaint.shader = null;
         canvas.restore();
       }
-      canvas.restore();
     }
 
-    // 3. Primary & secondary delicate expanding ripple rings covering the whole screen
-    final ring1R = maxR * (0.10 + 0.96 * expand);
-    final ring1Alpha = (0.34 * envelope).clamp(0.0, 1.0);
-    canvas.drawCircle(
-      center,
-      ring1R,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = (18.0 * (1.0 - t * 0.55)).clamp(4.0, 18.0)
-        ..color = const Color(0xFFFFEEAD).withValues(alpha: ring1Alpha)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10.0),
-    );
+    // 3c. Primary crisp gold shockwave ring + layered neon glow
+    final ring1R = maxR * (0.10 + 0.98 * expand);
+    final ring1Alpha = (0.78 * envelope).clamp(0.0, 1.0);
+    if (ring1Alpha > 0.01) {
+      final baseW = (24.0 * (1.0 - burstT * 0.6)).clamp(4.0, 24.0);
+      strokePaint
+        ..strokeWidth = baseW * 1.35
+        ..color = const Color(0xFFFFD633).withValues(alpha: ring1Alpha * 0.22);
+      canvas.drawCircle(center, ring1R, strokePaint);
+      strokePaint
+        ..strokeWidth = baseW * 0.65
+        ..color = const Color(0xFFFFD633).withValues(alpha: ring1Alpha * 0.48);
+      canvas.drawCircle(center, ring1R, strokePaint);
+      strokePaint
+        ..strokeWidth = (6.5 * (1.0 - burstT * 0.5)).clamp(1.8, 6.5)
+        ..color = Colors.white.withValues(alpha: ring1Alpha);
+      canvas.drawCircle(center, ring1R, strokePaint);
+    }
 
-    final ring2T = ((t - 0.10) / 0.90).clamp(0.0, 1.0);
+    // 3d. Trailing cyan shockwave ring
+    final ring2T = ((burstT - 0.10) / 0.90).clamp(0.0, 1.0);
     if (ring2T > 0.0) {
       final ring2Expand = Curves.easeOutCubic.transform(ring2T);
-      final ring2R = maxR * (0.06 + 0.92 * ring2Expand);
-      final ring2Alpha = (0.26 * (1.0 - ring2T)).clamp(0.0, 1.0);
-      canvas.drawCircle(
-        center,
-        ring2R,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = (10.0 * (1.0 - ring2T * 0.5)).clamp(2.5, 10.0)
-          ..color = const Color(0xFF99F6FF).withValues(alpha: ring2Alpha)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6.0),
-      );
+      final ring2R = maxR * (0.08 + 0.94 * ring2Expand);
+      final ring2Alpha = (0.64 * (1.0 - ring2T)).clamp(0.0, 1.0);
+      if (ring2Alpha > 0.01) {
+        final w2 = (14.0 * (1.0 - ring2T * 0.55)).clamp(2.5, 14.0);
+        strokePaint
+          ..strokeWidth = w2 * 1.55
+          ..color = const Color(0xFF22D3EE).withValues(alpha: ring2Alpha * 0.24);
+        canvas.drawCircle(center, ring2R, strokePaint);
+        strokePaint
+          ..strokeWidth = w2 * 0.68
+          ..color = const Color(0xFF22D3EE).withValues(alpha: ring2Alpha * 0.72);
+        canvas.drawCircle(center, ring2R, strokePaint);
+      }
     }
 
-    // 4. 14 tiny delicate glints drifting gently outward along the soft wave
-    const glintCount = 14;
-    for (int i = 0; i < glintCount; i++) {
-      final angle = (i / glintCount) * math.pi * 2.0 + spinRad * 0.45 + (i.isEven ? 0.14 : -0.10);
-      final radialScale = 0.24 + (i % 3) * 0.18 + expand * (0.58 + (i % 4) * 0.10);
-      final dist = maxR * 0.85 * radialScale;
-      final pt = Offset(
-        center.dx + math.cos(angle) * dist,
-        center.dy + math.sin(angle) * dist,
-      );
-      final starR = (5.0 + (i % 3) * 2.5) * (0.7 + 0.3 * envelope);
-      final starAlpha = (0.48 * envelope).clamp(0.0, 1.0);
-      final p = Path()
-        ..moveTo(pt.dx, pt.dy - starR)
-        ..quadraticBezierTo(pt.dx + starR * 0.20, pt.dy - starR * 0.20, pt.dx + starR, pt.dy)
-        ..quadraticBezierTo(pt.dx + starR * 0.20, pt.dy + starR * 0.20, pt.dx, pt.dy + starR)
-        ..quadraticBezierTo(pt.dx - starR * 0.20, pt.dy + starR * 0.20, pt.dx - starR, pt.dy)
-        ..quadraticBezierTo(pt.dx - starR * 0.20, pt.dy - starR * 0.20, pt.dx, pt.dy - starR)
-        ..close();
-      canvas.drawPath(
-        p,
-        Paint()
-          ..color = (i.isEven ? const Color(0xFFFFF7CC) : const Color(0xFFCFFAFE))
-              .withValues(alpha: starAlpha),
-      );
+    // 3e. 22 vibrant 4-point star sparkles + glowing confetti dots using cached unit Path
+    const glintCount = 22;
+    const sparkColors = <Color>[
+      Color(0xFFFFE066),
+      Color(0xFF22D3EE),
+      Color(0xFFFF4FA3),
+      Color(0xFFFFFFFF),
+    ];
+    final starAlpha = (0.92 * envelope).clamp(0.0, 1.0);
+    if (starAlpha > 0.01) {
+      for (int i = 0; i < glintCount; i++) {
+        final angle = (i / glintCount) * math.pi * 2.0 +
+            spinRad * 0.85 +
+            (i.isEven ? 0.16 : -0.12);
+        final radialScale =
+            0.16 + (i % 4) * 0.14 + expand * (0.68 + (i % 3) * 0.14);
+        final dist = maxR * 0.86 * radialScale;
+        final dx = center.dx + math.cos(angle) * dist;
+        final dy = center.dy + math.sin(angle) * dist;
+        final starR = (7.5 + (i % 4) * 3.2) * (0.65 + 0.35 * envelope);
+        final sparkColor = sparkColors[i % sparkColors.length];
+
+        if (i % 3 == 0) {
+          fillPaint.color = sparkColor.withValues(alpha: starAlpha * 0.85);
+          canvas.drawCircle(Offset(dx, dy), starR * 0.58, fillPaint);
+        } else {
+          fillPaint.color = sparkColor.withValues(alpha: starAlpha);
+          canvas.save();
+          canvas.translate(dx, dy);
+          canvas.scale(starR, starR);
+          canvas.drawPath(_unitSparklePath, fillPaint);
+          fillPaint.color = Colors.white; // avoid holding alpha reference
+          canvas.restore();
+        }
+      }
     }
   }
 
@@ -3885,6 +4194,7 @@ class _ShuffleScreenWavePainter extends CustomPainter {
   bool shouldRepaint(covariant _ShuffleScreenWavePainter oldDelegate) =>
       oldDelegate.progress != progress ||
       oldDelegate.spinRad != spinRad ||
-      oldDelegate.center != center;
+      oldDelegate.center != center ||
+      oldDelegate.trailPoints.length != trailPoints.length;
 }
 

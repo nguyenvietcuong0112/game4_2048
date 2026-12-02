@@ -1,13 +1,19 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../services/analytics_service.dart';
+import '../services/audio_haptics_service.dart';
 import '../services/player_progress_service.dart';
 import '../services/remote_config_service.dart';
 import 'unity_ui_kit.dart';
 
-/// Vertical bottom-to-top Journey & Background Gallery progression screen.
+/// Vertical bottom-to-top Journey & Background Gallery progression screen
+/// matching Unity `JourneyScreenView` + `JourneyDatabase` flow.
 class JourneyView extends StatefulWidget {
   final PlayerProgressService progress;
+  final AudioHapticsService? audio;
+  final int? pendingWinClaimLevel;
+  final VoidCallback? onWinClaimShowcaseFinished;
   final double topClearance;
   final double bottomClearance;
   final double bannerClearance;
@@ -15,6 +21,9 @@ class JourneyView extends StatefulWidget {
   const JourneyView({
     super.key,
     required this.progress,
+    this.audio,
+    this.pendingWinClaimLevel,
+    this.onWinClaimShowcaseFinished,
     this.topClearance = 0,
     this.bottomClearance = 0,
     this.bannerClearance = 0,
@@ -24,26 +33,188 @@ class JourneyView extends StatefulWidget {
   State<JourneyView> createState() => _JourneyViewState();
 }
 
-class _JourneyViewState extends State<JourneyView> {
+class _JourneyViewState extends State<JourneyView>
+    with TickerProviderStateMixin {
   final ScrollController _scrollCtrl = ScrollController();
+  late final AnimationController _revealCtrl;
+  late final AnimationController _burstCtrl;
+  late final AnimationController _pulseCtrl;
+
+  int? _activeWinClaimLevel;
+  bool _winClaimVisualRevealed = false;
+  int? _burstLevel;
+  bool _didAutoScroll = false;
 
   @override
   void initState() {
     super.initState();
-    widget.progress.markJourneyUnlockedSeen();
-    unawaited(UnitySpriteRegistry.loadOne('Journey/Fr_reward.png'));
-    unawaited(UnitySpriteRegistry.loadOne('Journey/Fr_Gallery.png'));
-    unawaited(UnitySpriteRegistry.loadOne('Journey/Fr_tittle.png'));
     unawaited(UnitySpriteRegistry.loadOne('Button_CTA.png'));
     unawaited(UnitySpriteRegistry.loadOne('Background_Popup.png'));
     unawaited(UnitySpriteRegistry.loadOne('Panel_Popup.png'));
     unawaited(UnitySpriteRegistry.loadOne('Frame_Popup_Title.png'));
+
+    _revealCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 520),
+    );
+    _burstCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 950),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _burstLevel = null);
+          widget.onWinClaimShowcaseFinished?.call();
+        }
+      });
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+
+    _activeWinClaimLevel = widget.pendingWinClaimLevel;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _runInitialScrollOrWinReveal();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant JourneyView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.pendingWinClaimLevel != null &&
+        widget.pendingWinClaimLevel != oldWidget.pendingWinClaimLevel) {
+      _activeWinClaimLevel = widget.pendingWinClaimLevel;
+      _winClaimVisualRevealed = false;
+      _burstLevel = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _runInitialScrollOrWinReveal(forceWinSequence: true);
+      });
+    }
   }
 
   @override
   void dispose() {
     _scrollCtrl.dispose();
+    _revealCtrl.dispose();
+    _burstCtrl.dispose();
+    _pulseCtrl.dispose();
     super.dispose();
+  }
+
+  int _findCurrentProcessingIndex(int completedLevel, {int? targetLevel}) {
+    const items = JourneyMilestoneConfig.schedule;
+    if (targetLevel != null) {
+      final idx = items.indexWhere((m) => m.levelUnlock == targetLevel);
+      if (idx >= 0) return idx;
+    }
+    int activeIdx = 0;
+    for (int i = 0; i < items.length; i++) {
+      final m = items[i];
+      if (completedLevel >= m.levelUnlock) {
+        activeIdx = i;
+      }
+    }
+    return activeIdx;
+  }
+
+  double _computeTargetScrollOffset(int targetIdx) {
+    if (!_scrollCtrl.hasClients) return 0.0;
+    const items = JourneyMilestoneConfig.schedule;
+    final clampedIdx = targetIdx.clamp(0, items.length - 1);
+    double beforeH = 0.0;
+    for (int i = 0; i < clampedIdx; i++) {
+      beforeH += items[i].isBgMilestone
+          ? ux(context, 650)
+          : ux(context, 286);
+    }
+    final nodeH = items[clampedIdx].isBgMilestone
+        ? ux(context, 650)
+        : ux(context, 286);
+    final viewportH = _scrollCtrl.position.viewportDimension;
+    final maxScroll = _scrollCtrl.position.maxScrollExtent;
+    final nodeCenter = beforeH + nodeH * 0.5;
+    return (nodeCenter - viewportH * 0.45).clamp(0.0, maxScroll);
+  }
+
+  Future<void> _runInitialScrollOrWinReveal({bool forceWinSequence = false}) async {
+    if (!mounted) return;
+    widget.progress.markJourneyUnlockedSeen();
+    if (!_scrollCtrl.hasClients) return;
+
+    final winLv = _activeWinClaimLevel;
+    final completedLevel =
+        (widget.progress.highestLevel - 1).clamp(1, 99999).toInt();
+
+    if (winLv != null && (!_didAutoScroll || forceWinSequence)) {
+      _didAutoScroll = true;
+      final targetIdx = _findCurrentProcessingIndex(
+        completedLevel,
+        targetLevel: winLv,
+      );
+      final targetOffset = _computeTargetScrollOffset(targetIdx);
+      final preOffset = _computeTargetScrollOffset(math.max(0, targetIdx - 1));
+      if ((_scrollCtrl.offset - preOffset).abs() > 24) {
+        _scrollCtrl.jumpTo(preOffset);
+      }
+
+      _revealCtrl.value = 0.0;
+      await Future.wait([
+        _scrollCtrl.animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+        ),
+        _revealCtrl.forward(from: 0.0),
+      ]);
+      if (!mounted) return;
+      _triggerClaimBurstForLevel(winLv);
+      return;
+    }
+
+    if (!_didAutoScroll) {
+      _didAutoScroll = true;
+      final targetIdx = _findCurrentProcessingIndex(completedLevel);
+      if (targetIdx > 0) {
+        final targetOffset = _computeTargetScrollOffset(targetIdx);
+        await _scrollCtrl.animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: 320),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    }
+  }
+
+  void _triggerClaimBurstForLevel(int levelUnlock) {
+    final milestone = JourneyMilestoneConfig.schedule.firstWhere(
+      (m) => m.levelUnlock == levelUnlock,
+      orElse: () => JourneyMilestoneConfig.schedule.first,
+    );
+    setState(() {
+      _winClaimVisualRevealed = true;
+      _burstLevel = levelUnlock;
+    });
+    _burstCtrl.forward(from: 0.0);
+
+    if (milestone.isBgMilestone) {
+      widget.audio?.playWinAmazing();
+    } else if (milestone.coins > 0) {
+      widget.audio?.playCoinCollect();
+    } else {
+      widget.audio?.playWinAmazing();
+    }
+    _showRewardToast(milestone);
+  }
+
+  void _showRewardToast(JourneyMilestoneConfig m) {
+    if (m.bgTheme != null) {
+      _showToast('${m.bgTheme!.title} Background unlocked & equipped!');
+    } else if (m.coins > 0) {
+      _showToast('+${m.coins} Coins claimed!');
+    } else if (m.infinityMinutes > 0) {
+      _showToast('+${m.infinityMinutes}m Unlimited Lives claimed!');
+    } else if (m.boosterType != null) {
+      _showToast('+${m.boosterCount} ${m.boosterType!.displayTitle} claimed!');
+    }
   }
 
   void _showToast(String message) {
@@ -90,15 +261,26 @@ class _JourneyViewState extends State<JourneyView> {
     if (!claimed) {
       final didClaim = widget.progress.claimJourneyMilestone(m);
       if (didClaim) {
-        if (m.bgTheme != null) {
-          _showToast('${m.bgTheme!.title} Background unlocked & equipped!');
-        } else if (m.coins > 0) {
-          _showToast('+${m.coins} Coins claimed!');
-        } else if (m.infinityMinutes > 0) {
-          _showToast('+${m.infinityMinutes}m Unlimited Lives claimed!');
-        } else if (m.boosterType != null) {
-          _showToast('+${m.boosterCount} Booster claimed!');
+        if (m.coins > 0) {
+          AnalyticsService.logEarnResource(
+            level: widget.progress.currentLevel,
+            type: 'currency',
+            name: 'coins',
+            amount: m.coins.toDouble(),
+            reason: 'journey',
+            balance: widget.progress.coins.toDouble(),
+          );
+        } else if (m.boosterType != null && m.boosterCount > 0) {
+          AnalyticsService.logEarnResource(
+            level: widget.progress.currentLevel,
+            type: 'booster',
+            name: m.boosterType!.analyticsName,
+            amount: m.boosterCount.toDouble(),
+            reason: 'journey',
+            balance: widget.progress.boosterCount(m.boosterType!).toDouble(),
+          );
         }
+        _triggerClaimBurstForLevel(m.levelUnlock);
       }
       return;
     }
@@ -150,9 +332,7 @@ class _JourneyViewState extends State<JourneyView> {
                                 child: Image.asset(
                                   theme.galleryCardAsset,
                                   fit: BoxFit.cover,
-                                  alignment: theme.id == 0
-                                      ? const Alignment(0.0, -0.22)
-                                      : Alignment.center,
+                                  alignment: Alignment.center,
                                 ),
                               ),
                             ),
@@ -229,48 +409,28 @@ class _JourneyViewState extends State<JourneyView> {
         : 0.0;
 
     return AnimatedBuilder(
-      animation: widget.progress,
+      animation: Listenable.merge([widget.progress, _revealCtrl]),
       builder: (context, _) {
         final innerBottomClearance = math.max(
           0.0,
           widget.bottomClearance - widget.bannerClearance,
         );
+        final realCompleted =
+            (widget.progress.highestLevel - 1).clamp(1, 99999).toDouble();
+        final animatedCompleted = (_activeWinClaimLevel != null &&
+                !_winClaimVisualRevealed)
+            ? (realCompleted - 1.0 + _revealCtrl.value)
+                .clamp(0.0, realCompleted)
+            : realCompleted;
+
         return Material(
           color: const Color(0xFF1579C6),
           child: Stack(
             children: [
               Positioned.fill(
                 child: Image.asset(
-                  'assets/images/Journey/BG.webp',
+                  'assets/images/Journey/BG_Journey.png',
                   fit: BoxFit.cover,
-                ),
-              ),
-              Positioned(
-                top: hudTotalH + ux(context, 24),
-                left: -ux(context, 40),
-                child: IgnorePointer(
-                  child: Opacity(
-                    opacity: 0.35,
-                    child: Image.asset(
-                      'assets/images/Journey/Cloud.webp',
-                      width: ux(context, 420),
-                      fit: BoxFit.contain,
-                    ),
-                  ),
-                ),
-              ),
-              Positioned(
-                top: hudTotalH + ux(context, 520),
-                right: -ux(context, 60),
-                child: IgnorePointer(
-                  child: Opacity(
-                    opacity: 0.28,
-                    child: Image.asset(
-                      'assets/images/Journey/Cloud.webp',
-                      width: ux(context, 360),
-                      fit: BoxFit.contain,
-                    ),
-                  ),
                 ),
               ),
               Positioned(
@@ -284,23 +444,47 @@ class _JourneyViewState extends State<JourneyView> {
                   reverse: true,
                   physics: const BouncingScrollPhysics(),
                   padding: EdgeInsets.only(
-                    top: hudTotalH + ux(context, 28),
-                    bottom: innerBottomClearance + ux(context, 24),
+                    top: hudTotalH + ux(context, 16),
+                    bottom: innerBottomClearance + ux(context, 36),
                   ),
-                  itemCount: items.length,
+                  itemCount: items.length + 1,
                   itemBuilder: (context, index) {
+                    if (index == items.length) {
+                      return const _ComingSoonCloudNode();
+                    }
                     final milestone = items[index];
-                    final prevUnlock =
-                        index > 0 ? items[index - 1].levelUnlock : 0;
-                    final fillRatio = _segmentFillRatio(
-                      highestLevel: widget.progress.highestLevel,
-                      prevLevel: prevUnlock,
-                      targetLevel: milestone.levelUnlock,
-                    );
+                    final bottomHalfFill = index == 0
+                        ? 1.0
+                        : _segmentFillRatio(
+                            completedLevel: animatedCompleted,
+                            fromLevel: items[index - 1].levelUnlock,
+                            toLevel: items[index - 1].nextLevelUnlock > 0
+                                ? items[index - 1].nextLevelUnlock
+                                : milestone.levelUnlock,
+                          );
+                    final nextLv = milestone.nextLevelUnlock > 0
+                        ? milestone.nextLevelUnlock
+                        : (index + 1 < items.length
+                            ? items[index + 1].levelUnlock
+                            : milestone.levelUnlock);
+                    final topHalfFill = index == items.length - 1
+                        ? (animatedCompleted >= milestone.levelUnlock ? 1.0 : 0.0)
+                        : _segmentFillRatio(
+                            completedLevel: animatedCompleted,
+                            fromLevel: milestone.levelUnlock,
+                            toLevel: nextLv,
+                          );
+
+                    final isAwaitingWinReveal =
+                        _activeWinClaimLevel == milestone.levelUnlock &&
+                            !_winClaimVisualRevealed;
                     final unlocked = widget.progress
-                        .isJourneyMilestoneUnlocked(milestone.levelUnlock);
+                            .isJourneyMilestoneUnlocked(milestone.levelUnlock) &&
+                        !isAwaitingWinReveal;
                     final claimed = widget.progress
-                        .hasClaimedJourneyMilestone(milestone.levelUnlock);
+                            .hasClaimedJourneyMilestone(milestone.levelUnlock) &&
+                        !isAwaitingWinReveal;
+                    final isBursting = _burstLevel == milestone.levelUnlock;
 
                     return _JourneyMilestoneNode(
                       milestone: milestone,
@@ -308,10 +492,13 @@ class _JourneyViewState extends State<JourneyView> {
                       claimed: claimed,
                       isEquippedBg: milestone.bgId != null &&
                           widget.progress.selectedJourneyBgId ==
-                              milestone.bgId,
-                      spineFillRatio: fillRatio,
-                      isTopMost: index == items.length - 1,
+                              milestone.bgId &&
+                          !isAwaitingWinReveal,
+                      bottomHalfFill: bottomHalfFill,
+                      topHalfFill: topHalfFill,
                       isBottomMost: index == 0,
+                      pulseAnimation: _pulseCtrl,
+                      burstAnimation: isBursting ? _burstCtrl : null,
                       onTap: () => _handleMilestoneTap(milestone),
                     );
                   },
@@ -338,15 +525,17 @@ class _JourneyViewState extends State<JourneyView> {
   }
 
   double _segmentFillRatio({
-    required int highestLevel,
-    required int prevLevel,
-    required int targetLevel,
+    required double completedLevel,
+    required int fromLevel,
+    required int toLevel,
   }) {
-    final completed = (highestLevel - 1).clamp(0, 99999);
-    if (completed >= targetLevel) return 1.0;
-    if (completed <= prevLevel) return 0.0;
-    final span = (targetLevel - prevLevel).clamp(1, 99999);
-    return ((completed - prevLevel) / span).clamp(0.0, 1.0);
+    if (toLevel <= fromLevel) {
+      return completedLevel >= fromLevel ? 1.0 : 0.0;
+    }
+    if (completedLevel <= fromLevel) return 0.0;
+    if (completedLevel >= toLevel) return 1.0;
+    return ((completedLevel - fromLevel) / (toLevel - fromLevel))
+        .clamp(0.0, 1.0);
   }
 }
 
@@ -371,7 +560,7 @@ class _JourneyTopHudBanner extends StatelessWidget {
             left: 0,
             right: 0,
             height: extraTop + 4,
-            child: const ColoredBox(color: Color(0xFF5A4FD9)),
+            child: const ColoredBox(color: Color(0xFF4F46CA)),
           ),
         Positioned(
           left: 0,
@@ -383,20 +572,67 @@ class _JourneyTopHudBanner extends StatelessWidget {
             fit: BoxFit.fill,
           ),
         ),
-        Positioned(
-          left: 0,
-          right: 0,
-          top: 0,
-          bottom: hudSpriteH * 0.14,
-          child: Opacity(
-            opacity: 0.16,
-            child: Image.asset(
-              'assets/images/Journey/Pattern HUD.png',
-              fit: BoxFit.cover,
+      ],
+    );
+  }
+}
+
+class _ComingSoonCloudNode extends StatelessWidget {
+  const _ComingSoonCloudNode();
+
+  @override
+  Widget build(BuildContext context) {
+    final nodeH = ux(context, 410);
+    final spineW = ux(context, 102);
+    return SizedBox(
+      height: nodeH,
+      width: double.infinity,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned(
+            bottom: 0,
+            top: ux(context, 160),
+            child: SizedBox(
+              width: spineW,
+              child: Image.asset(
+                'assets/images/Journey/Exp_Bar.png',
+                fit: BoxFit.fill,
+              ),
             ),
           ),
-        ),
-      ],
+          SizedBox(
+            width: ux(context, 954),
+            height: ux(context, 373),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Positioned.fill(
+                  child: Image.asset(
+                    'assets/images/Journey/Cloud.png',
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.only(top: ux(context, 18)),
+                  child: Text(
+                    'Coming Soon',
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                      fontFamily: 'Baloo2',
+                      fontWeight: FontWeight.w800,
+                      fontVariations: const [FontVariation('wght', 800)],
+                      fontSize: ux(context, 64),
+                      color: const Color(0xFF6334A4),
+                      height: 1.0,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -406,9 +642,11 @@ class _JourneyMilestoneNode extends StatelessWidget {
   final bool unlocked;
   final bool claimed;
   final bool isEquippedBg;
-  final double spineFillRatio;
-  final bool isTopMost;
+  final double bottomHalfFill;
+  final double topHalfFill;
   final bool isBottomMost;
+  final Animation<double> pulseAnimation;
+  final Animation<double>? burstAnimation;
   final VoidCallback onTap;
 
   const _JourneyMilestoneNode({
@@ -416,69 +654,150 @@ class _JourneyMilestoneNode extends StatelessWidget {
     required this.unlocked,
     required this.claimed,
     required this.isEquippedBg,
-    required this.spineFillRatio,
-    required this.isTopMost,
+    required this.bottomHalfFill,
+    required this.topHalfFill,
     required this.isBottomMost,
+    required this.pulseAnimation,
+    this.burstAnimation,
     required this.onTap,
   });
 
+  Widget _buildSpine(BuildContext context, double nodeH) {
+    final spineW = ux(context, 102);
+    final fillW = spineW * (56.0 / 102.0);
+    return Positioned(
+      top: 0,
+      bottom: 0,
+      child: SizedBox(
+        width: spineW,
+        height: nodeH,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Positioned.fill(
+              child: Image.asset(
+                'assets/images/Journey/Exp_Bar.png',
+                fit: BoxFit.fill,
+              ),
+            ),
+            // Top half (`levelUnlock -> nextLevelUnlock`), fills upward from node center
+            Positioned(
+              top: 0,
+              height: nodeH * 0.5,
+              width: fillW,
+              child: topHalfFill > 0
+                  ? Align(
+                      alignment: Alignment.bottomCenter,
+                      child: FractionallySizedBox(
+                        heightFactor: topHalfFill.clamp(0.0, 1.0),
+                        widthFactor: 1.0,
+                        child: Image.asset(
+                          'assets/images/Journey/Proges_bar.png',
+                          fit: BoxFit.fill,
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+            // Bottom half (`prev -> levelUnlock`), fills upward into node center
+            Positioned(
+              bottom: 0,
+              height: nodeH * 0.5,
+              width: fillW,
+              child: bottomHalfFill > 0
+                  ? Align(
+                      alignment: Alignment.bottomCenter,
+                      child: FractionallySizedBox(
+                        heightFactor: bottomHalfFill.clamp(0.0, 1.0),
+                        widthFactor: 1.0,
+                        child: Image.asset(
+                          'assets/images/Journey/Proges_bar.png',
+                          fit: BoxFit.fill,
+                        ),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final spineW = ux(context, 78);
-    final nodeH = milestone.isBgMilestone
-        ? ux(context, 628)
-        : ux(context, 256);
+    final nodeH = milestone.isBgMilestone ? ux(context, 650) : ux(context, 286);
+
+    // Gallery cards sit in front of the central progress spine; reward pills
+    // span behind the central spine so the progress bar runs down their middle
+    // (`Gallery_View.png` / `Gallery_Viewunlock.png`).
+    if (milestone.isBgMilestone) {
+      return SizedBox(
+        height: nodeH,
+        width: double.infinity,
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            _buildSpine(context, nodeH),
+            _GalleryBgMilestoneCard(
+              milestone: milestone,
+              unlocked: unlocked,
+              claimed: claimed,
+              isEquipped: isEquippedBg,
+              pulseAnimation: pulseAnimation,
+              onTap: onTap,
+            ),
+            if (burstAnimation != null)
+              IgnorePointer(
+                child: _MilestoneClaimBurstOverlay(
+                  animation: burstAnimation!,
+                  radius: ux(context, 310),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
 
     return SizedBox(
       height: nodeH,
       width: double.infinity,
       child: Stack(
         alignment: Alignment.center,
+        clipBehavior: Clip.none,
         children: [
-          // Continuous central progress spine (`Exp_Bar` + green fill `Proges_bar`)
-          Positioned(
-            top: isTopMost ? nodeH * 0.45 : 0,
-            bottom: isBottomMost ? nodeH * 0.45 : 0,
-            child: SizedBox(
-              width: spineW,
-              child: Stack(
-                alignment: Alignment.bottomCenter,
-                children: [
-                  Positioned.fill(
-                    child: Image.asset(
-                      'assets/images/Journey/Exp_Bar.png',
-                      fit: BoxFit.fill,
-                    ),
-                  ),
-                  if (spineFillRatio > 0)
-                    FractionallySizedBox(
-                      heightFactor: spineFillRatio,
-                      widthFactor: 0.70,
-                      alignment: Alignment.bottomCenter,
-                      child: Image.asset(
-                        'assets/images/Journey/Proges_bar.png',
-                        fit: BoxFit.fill,
-                      ),
-                    ),
-                ],
-              ),
+          // 1. Background wide horizontal pill (`Frame_reward.png`, 673x191)
+          IgnorePointer(
+            child: Image.asset(
+              'assets/images/Journey/Frame_reward.png',
+              width: ux(context, 673),
+              height: ux(context, 191),
+              fit: BoxFit.fill,
             ),
           ),
-
-          if (milestone.isBgMilestone)
-            _GalleryBgMilestoneCard(
-              milestone: milestone,
-              unlocked: unlocked,
-              claimed: claimed,
-              isEquipped: isEquippedBg,
-              onTap: onTap,
-            )
-          else
-            _RewardMilestonePill(
-              milestone: milestone,
-              unlocked: unlocked,
-              claimed: claimed,
-              onTap: onTap,
+          // 2. Central vertical progress spine passing over the middle of the pill
+          IgnorePointer(
+            child: Stack(
+              fit: StackFit.expand,
+              alignment: Alignment.center,
+              children: [_buildSpine(context, nodeH)],
+            ),
+          ),
+          // 3. Interactive Left (Level) & Right (Reward) pill content
+          _RewardMilestonePillContent(
+            milestone: milestone,
+            unlocked: unlocked,
+            claimed: claimed,
+            pulseAnimation: pulseAnimation,
+            onTap: onTap,
+          ),
+          if (burstAnimation != null)
+            IgnorePointer(
+              child: _MilestoneClaimBurstOverlay(
+                animation: burstAnimation!,
+                radius: ux(context, 210),
+              ),
             ),
         ],
       ),
@@ -486,32 +805,36 @@ class _JourneyMilestoneNode extends StatelessWidget {
   }
 }
 
-class _RewardMilestonePill extends StatefulWidget {
+class _RewardMilestonePillContent extends StatefulWidget {
   final JourneyMilestoneConfig milestone;
   final bool unlocked;
   final bool claimed;
+  final Animation<double> pulseAnimation;
   final VoidCallback onTap;
 
-  const _RewardMilestonePill({
+  const _RewardMilestonePillContent({
     required this.milestone,
     required this.unlocked,
     required this.claimed,
+    required this.pulseAnimation,
     required this.onTap,
   });
 
   @override
-  State<_RewardMilestonePill> createState() => _RewardMilestonePillState();
+  State<_RewardMilestonePillContent> createState() =>
+      _RewardMilestonePillContentState();
 }
 
-class _RewardMilestonePillState extends State<_RewardMilestonePill> {
+class _RewardMilestonePillContentState
+    extends State<_RewardMilestonePillContent> {
   bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
-    final pillW = ux(context, 760);
-    final pillH = ux(context, 178);
-    final gapW = ux(context, 44);
-    final halfW = (pillW - gapW) * 0.5;
+    final pillW = ux(context, 673);
+    final pillH = ux(context, 191);
+    final centerSpineW = ux(context, 102);
+    final wingW = (pillW - centerSpineW) * 0.5;
     final levelStr = widget.milestone.levelUnlock.toString().padLeft(2, '0');
     final readyToClaim = widget.unlocked && !widget.claimed;
 
@@ -537,89 +860,108 @@ class _RewardMilestonePillState extends State<_RewardMilestonePill> {
             children: [
               Row(
                 children: [
-                  // Left side: Level number
+                  // Left wing: "Level\n01"
                   SizedBox(
-                    width: halfW,
+                    width: wingW,
                     height: pillH,
-                    child: _HalfRewardBox(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: UnitySdfText(
-                          'Level\n$levelStr',
-                          unityFontSize: 38,
-                          material: UnityTextMaterial.popupTitle,
-                          textAlign: TextAlign.center,
+                    child: Center(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: ux(context, 16)),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: UnitySdfText(
+                            'Level\n$levelStr',
+                            unityFontSize: 42,
+                            material: UnityTextMaterial.darkStroke,
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                  SizedBox(width: gapW),
-                  // Right side: Reward icon + label + status indicator
-                  SizedBox(
-                    width: halfW,
-                    height: pillH,
-                    child: _HalfRewardBox(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
+                  SizedBox(width: centerSpineW),
+                  // Right wing: Reward icon + value + Unity claimed darken/tick or lock
+                  ClipRRect(
+                    borderRadius: BorderRadius.horizontal(
+                      right: Radius.circular(ux(context, 42)),
+                    ),
+                    child: SizedBox(
+                      width: wingW,
+                      height: pillH - ux(context, 14),
+                      child: Stack(
+                        alignment: Alignment.center,
                         children: [
-                          _RewardIcon(
-                            milestone: widget.milestone,
-                            size: ux(context, 72),
-                          ),
-                          SizedBox(width: ux(context, 12)),
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: UnitySdfText(
-                                widget.milestone.rewardLabel,
-                                unityFontSize: 38,
-                                material: UnityTextMaterial.darkStroke,
+                          if (widget.claimed)
+                            Positioned.fill(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: const Color(0x45090422),
+                                  borderRadius: BorderRadius.horizontal(
+                                    right: Radius.circular(ux(context, 38)),
+                                  ),
+                                ),
+                              ),
+                            )
+                          else if (readyToClaim)
+                            Positioned.fill(
+                              child: AnimatedBuilder(
+                                animation: widget.pulseAnimation,
+                                builder: (context, _) {
+                                  final glow =
+                                      0.12 + 0.16 * widget.pulseAnimation.value;
+                                  return DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      color: Colors.amber
+                                          .withValues(alpha: glow),
+                                      borderRadius: BorderRadius.horizontal(
+                                        right:
+                                            Radius.circular(ux(context, 38)),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             ),
+                          Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: ux(context, 14),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _RewardBadgeWithAmount(
+                                  milestone: widget.milestone,
+                                ),
+                                if (widget.claimed) ...[
+                                  SizedBox(width: ux(context, 10)),
+                                  Image.asset(
+                                    'assets/images/Journey/asset_tick.png',
+                                    width: ux(context, 68),
+                                    height: ux(context, 62),
+                                    fit: BoxFit.contain,
+                                  ),
+                                ] else if (!widget.unlocked) ...[
+                                  SizedBox(width: ux(context, 10)),
+                                  Opacity(
+                                    opacity: 0.92,
+                                    child: Image.asset(
+                                      'assets/images/Journey/lock.png',
+                                      width: ux(context, 44),
+                                      height: ux(context, 48),
+                                      fit: BoxFit.contain,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                           ),
-                          if (widget.claimed) ...[
-                            SizedBox(width: ux(context, 10)),
-                            Image.asset(
-                              'assets/images/Journey/asset_tick.png',
-                              width: ux(context, 52),
-                              height: ux(context, 52),
-                              fit: BoxFit.contain,
-                            ),
-                          ] else if (!widget.unlocked) ...[
-                            SizedBox(width: ux(context, 10)),
-                            Opacity(
-                              opacity: 0.9,
-                              child: Image.asset(
-                                'assets/images/Journey/lock.png',
-                                width: ux(context, 42),
-                                height: ux(context, 46),
-                                fit: BoxFit.contain,
-                              ),
-                            ),
-                          ],
                         ],
                       ),
                     ),
                   ),
                 ],
               ),
-
-              // 3-slice gold-rimmed "Claim" CTA button when ready
-              if (readyToClaim)
-                Positioned(
-                  bottom: -ux(context, 22),
-                  right: (halfW - ux(context, 200)) * 0.5,
-                  child: UnityCtaButton(
-                    label: 'Claim',
-                    skin: UnityButtonSkin.green,
-                    unityWidth: 200,
-                    unityHeight: 74,
-                    unityFontSize: 34,
-                    sliceScale: 0.42,
-                    onTap: widget.onTap,
-                  ),
-                ),
             ],
           ),
         ),
@@ -628,79 +970,65 @@ class _RewardMilestonePillState extends State<_RewardMilestonePill> {
   }
 }
 
-class _HalfRewardBox extends StatelessWidget {
-  final Widget child;
-
-  const _HalfRewardBox({required this.child});
-
-  @override
-  Widget build(BuildContext context) {
-    return UnityNineSlice(
-      sprite: 'Journey/Fr_reward.png',
-      pixelMultiplier: 0.72,
-      padding: EdgeInsets.fromLTRB(
-        ux(context, 22),
-        ux(context, 14),
-        ux(context, 22),
-        ux(context, 24),
-      ),
-      child: child,
-    );
-  }
-}
-
-class _RewardIcon extends StatelessWidget {
+class _RewardBadgeWithAmount extends StatelessWidget {
   final JourneyMilestoneConfig milestone;
-  final double size;
 
-  const _RewardIcon({
-    required this.milestone,
-    required this.size,
-  });
+  const _RewardBadgeWithAmount({required this.milestone});
 
   @override
   Widget build(BuildContext context) {
+    final Widget iconWidget;
     if (milestone.coins > 0) {
-      return Image.asset(
+      iconWidget = Image.asset(
         'assets/images/Shop/asset_coin_1.png',
-        width: size,
-        height: size,
+        width: ux(context, 104),
+        height: ux(context, 108),
+        fit: BoxFit.contain,
+      );
+    } else if (milestone.infinityMinutes > 0) {
+      iconWidget = Image.asset(
+        'assets/images/Journey/icon_heart.png',
+        width: ux(context, 118),
+        height: ux(context, 100),
+        fit: BoxFit.contain,
+      );
+    } else {
+      final asset = switch (milestone.boosterType) {
+        BoosterType.shuffle => 'assets/images/Shop/PowerUp_Shuffer.png',
+        BoosterType.timeFreeze => 'assets/images/Shop/PowerUp_TimeFreeze.png',
+        BoosterType.hammer => 'assets/images/Shop/PowerUp_Hammer.png',
+        BoosterType.levelUp || null =>
+          'assets/images/Shop/PowerUp_LevelUp_Front.png',
+      };
+      iconWidget = Image.asset(
+        asset,
+        width: ux(context, 106),
+        height: ux(context, 106),
         fit: BoxFit.contain,
       );
     }
-    if (milestone.infinityMinutes > 0) {
-      return SizedBox(
-        width: size,
-        height: size,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Image.asset(
-              'assets/images/UI Home/Home/icon_heart.png',
-              width: size,
-              height: size,
-              fit: BoxFit.contain,
-            ),
-            const UnitySdfText(
-              '∞',
-              unityFontSize: 28,
+
+    return SizedBox(
+      width: ux(context, 128),
+      height: ux(context, 130),
+      child: Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(bottom: ux(context, 10)),
+            child: iconWidget,
+          ),
+          Positioned(
+            bottom: 0,
+            child: UnitySdfText(
+              milestone.rewardLabel,
+              unityFontSize: 34,
               material: UnityTextMaterial.darkStroke,
             ),
-          ],
-        ),
-      );
-    }
-    final asset = switch (milestone.boosterType) {
-      BoosterType.shuffle => 'assets/images/PowerUp_Shuffle.png',
-      BoosterType.timeFreeze => 'assets/images/PowerUp_TimeFreeze.png',
-      BoosterType.hammer => 'assets/images/PowerUp_Hammer.png',
-      BoosterType.levelUp || null => 'assets/images/PowerUp_LevelUp.png',
-    };
-    return Image.asset(
-      asset,
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -710,6 +1038,7 @@ class _GalleryBgMilestoneCard extends StatefulWidget {
   final bool unlocked;
   final bool claimed;
   final bool isEquipped;
+  final Animation<double> pulseAnimation;
   final VoidCallback onTap;
 
   const _GalleryBgMilestoneCard({
@@ -717,6 +1046,7 @@ class _GalleryBgMilestoneCard extends StatefulWidget {
     required this.unlocked,
     required this.claimed,
     required this.isEquipped,
+    required this.pulseAnimation,
     required this.onTap,
   });
 
@@ -731,10 +1061,14 @@ class _GalleryBgMilestoneCardState extends State<_GalleryBgMilestoneCard> {
   @override
   Widget build(BuildContext context) {
     final theme = widget.milestone.bgTheme!;
-    final cardW = ux(context, 840);
-    final cardH = ux(context, 508);
-    final titleW = ux(context, 460);
-    final titleH = ux(context, 128);
+    final cardW = ux(context, 831);
+    final cardH = ux(context, 510);
+    final innerW = ux(context, 739);
+    final innerH = ux(context, 420);
+    final titleW = ux(context, 558);
+    final titleH = ux(context, 159);
+    final cardTopOffset = ux(context, 62);
+    final readyToClaim = widget.unlocked && !widget.claimed;
 
     return GestureDetector(
       key: ValueKey('journey_milestone_${widget.milestone.levelUnlock}'),
@@ -751,125 +1085,161 @@ class _GalleryBgMilestoneCardState extends State<_GalleryBgMilestoneCard> {
         curve: Curves.easeOutCubic,
         child: SizedBox(
           width: cardW,
-          height: cardH + titleH * 0.52,
+          height: cardH + cardTopOffset,
           child: Stack(
-            alignment: Alignment.bottomCenter,
+            alignment: Alignment.topCenter,
             clipBehavior: Clip.none,
             children: [
-              // 9-sliced golden Gallery frame (`Fr_Gallery.png`)
-              SizedBox(
-                width: cardW,
-                height: cardH,
-                child: UnityNineSlice(
-                  sprite: 'Journey/Fr_Gallery.png',
-                  pixelMultiplier: 0.78,
-                  padding: EdgeInsets.fromLTRB(
-                    ux(context, 40),
-                    ux(context, 34),
-                    ux(context, 40),
-                    ux(context, 48),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(ux(context, 24)),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Image.asset(
-                          theme.galleryCardAsset,
-                          fit: BoxFit.cover,
-                          alignment: theme.id == 0
-                              ? const Alignment(0.0, -0.22)
-                              : Alignment.center,
+              // Golden Gallery frame (`Frame_Gallery.png`, 831x510) + inner artwork (`739x420`)
+              Positioned(
+                top: cardTopOffset,
+                child: SizedBox(
+                  width: cardW,
+                  height: cardH,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: Image.asset(
+                          'assets/images/Journey/Frame_Gallery.png',
+                          fit: BoxFit.fill,
                         ),
-                        if (!widget.unlocked)
-                          Container(
-                            color: Colors.black38,
-                            alignment: Alignment.center,
-                            child: Image.asset(
-                              'assets/images/Journey/lock.png',
-                              width: ux(context, 120),
-                              height: ux(context, 120),
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        if (widget.unlocked && !widget.claimed)
-                          Align(
-                            alignment: Alignment.bottomCenter,
-                            child: Padding(
-                              padding: EdgeInsets.only(bottom: ux(context, 14)),
-                              child: UnityCtaButton(
-                                label: 'Claim',
-                                skin: UnityButtonSkin.green,
-                                unityWidth: 260,
-                                unityHeight: 100,
-                                unityFontSize: 40,
-                                sliceScale: 0.52,
-                                onTap: widget.onTap,
+                      ),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(ux(context, 28)),
+                        child: SizedBox(
+                          width: innerW,
+                          height: innerH,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Image.asset(
+                                theme.galleryCardAsset,
+                                fit: BoxFit.cover,
+                                alignment: Alignment.center,
                               ),
-                            ),
+                              if (!widget.unlocked)
+                                Container(
+                                  color: Colors.black38,
+                                  alignment: Alignment.center,
+                                  child: Image.asset(
+                                    'assets/images/Journey/lock.png',
+                                    width: ux(context, 130),
+                                    height: ux(context, 130),
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              if (readyToClaim)
+                                AnimatedBuilder(
+                                  animation: widget.pulseAnimation,
+                                  builder: (context, _) {
+                                    final a = 0.25 +
+                                        0.35 * widget.pulseAnimation.value;
+                                    return Container(
+                                      decoration: BoxDecoration(
+                                        border: Border.all(
+                                          color: const Color(0xFFFFD84A)
+                                              .withValues(alpha: a),
+                                          width: ux(context, 8),
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          ux(context, 28),
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                              if (widget.claimed && widget.isEquipped)
+                                Positioned(
+                                  right: ux(context, 16),
+                                  bottom: ux(context, 14),
+                                  child: Container(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: ux(context, 18),
+                                      vertical: ux(context, 8),
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xD8156D24),
+                                      borderRadius: BorderRadius.circular(
+                                        ux(context, 28),
+                                      ),
+                                      border: Border.all(
+                                        color: const Color(0xFFFFDF6B),
+                                        width: ux(context, 3),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Image.asset(
+                                          'assets/images/Journey/asset_tick.png',
+                                          width: ux(context, 36),
+                                          height: ux(context, 34),
+                                          fit: BoxFit.contain,
+                                        ),
+                                        SizedBox(width: ux(context, 8)),
+                                        UnitySdfText(
+                                          'Equipped',
+                                          unityFontSize: 28,
+                                          material: UnityTextMaterial.ctaGreen,
+                                          singleTextNode: true,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
-                        if (widget.claimed)
-                          Positioned(
-                            right: ux(context, 14),
-                            bottom: ux(context, 14),
-                            child: UnityCtaButton(
-                              label: widget.isEquipped ? 'Equipped' : 'Use BG',
-                              skin: widget.isEquipped
-                                  ? UnityButtonSkin.green
-                                  : UnityButtonSkin.blue,
-                              unityWidth: widget.isEquipped ? 286 : 236,
-                              unityHeight: 86,
-                              unityFontSize: 34,
-                              sliceScale: 0.45,
-                              trailingBadge: widget.isEquipped
-                                  ? Image.asset(
-                                      'assets/images/Journey/asset_tick.png',
-                                      width: ux(context, 38),
-                                      height: ux(context, 38),
-                                      fit: BoxFit.contain,
-                                    )
-                                  : null,
-                              onTap: widget.onTap,
-                            ),
-                          ),
-                      ],
-                    ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
 
-              // 9-sliced purple title ribbon (`Fr_tittle.png`) overlapping top center
+              // Blue title ribbon (`Frame_tittle.png`, 558x159) overlapping top center
               Positioned(
                 top: 0,
-                child: UnityNineSlice(
-                  sprite: 'Journey/Fr_tittle.png',
+                child: SizedBox(
                   width: titleW,
                   height: titleH,
-                  pixelMultiplier: 0.65,
-                  padding: EdgeInsets.fromLTRB(
-                    ux(context, 28),
-                    ux(context, 10),
-                    ux(context, 28),
-                    ux(context, 18),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        UnitySdfText(
-                          theme.title,
-                          unityFontSize: 46,
-                          material: UnityTextMaterial.popupTitle,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: Image.asset(
+                          'assets/images/Journey/Frame_tittle.png',
+                          fit: BoxFit.fill,
                         ),
-                        UnitySdfText(
-                          'Level ${widget.milestone.levelUnlock}',
-                          unityFontSize: 28,
-                          material: UnityTextMaterial.popupTitle,
+                      ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          ux(context, 34),
+                          ux(context, 8),
+                          ux(context, 34),
+                          ux(context, 16),
                         ),
-                      ],
-                    ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              UnitySdfText(
+                                theme.title,
+                                unityFontSize: 52,
+                                material: UnityTextMaterial.darkStroke,
+                              ),
+                              UnitySdfText(
+                                'Level ${widget.milestone.levelUnlock}',
+                                unityFontSize: 32,
+                                material: UnityTextMaterial.darkStroke,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -880,3 +1250,79 @@ class _GalleryBgMilestoneCardState extends State<_GalleryBgMilestoneCard> {
     );
   }
 }
+
+/// Golden shockwave ring + starburst glints played when a Journey milestone reward claims/unlocks.
+class _MilestoneClaimBurstOverlay extends StatelessWidget {
+  final Animation<double> animation;
+  final double radius;
+
+  const _MilestoneClaimBurstOverlay({
+    required this.animation,
+    required this.radius,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: radius * 2,
+      height: radius * 2,
+      child: CustomPaint(
+        painter: _MilestoneClaimBurstPainter(progress: animation),
+      ),
+    );
+  }
+}
+
+class _MilestoneClaimBurstPainter extends CustomPainter {
+  final Animation<double> progress;
+
+  const _MilestoneClaimBurstPainter({required this.progress})
+      : super(repaint: progress);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final t = progress.value.clamp(0.0, 1.0);
+    if (t <= 0.01 || t >= 0.99) return;
+
+    final center = Offset(size.width * 0.5, size.height * 0.5);
+    final maxR = math.min(size.width, size.height) * 0.5;
+    final fade = Curves.easeOut.transform(1.0 - t);
+
+    final ringR = maxR * Curves.easeOutCubic.transform(t);
+    final ringPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (10.0 * fade).clamp(1.5, 10.0)
+      ..color = const Color(0xFFFFE57F).withValues(alpha: 0.85 * fade);
+    canvas.drawCircle(center, ringR, ringPaint);
+
+    final glowPaint = Paint()
+      ..blendMode = BlendMode.plus
+      ..shader = RadialGradient(
+        colors: [
+          Color.fromRGBO(255, 245, 175, 0.55 * fade),
+          const Color(0x00FFE082),
+        ],
+      ).createShader(Rect.fromCircle(center: center, radius: maxR * 0.85));
+    canvas.drawCircle(center, maxR * 0.85, glowPaint);
+
+    final sparkPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..color = Colors.white.withValues(alpha: 0.95 * fade);
+    const count = 10;
+    for (int i = 0; i < count; i++) {
+      final a = (i / count) * math.pi * 2.0 + 0.2;
+      final d = maxR * (0.28 + 0.64 * Curves.easeOutCubic.transform(t));
+      final sr = (8.0 - 4.0 * t).clamp(2.0, 8.0);
+      canvas.drawCircle(
+        Offset(center.dx + math.cos(a) * d, center.dy + math.sin(a) * d),
+        sr,
+        sparkPaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MilestoneClaimBurstPainter oldDelegate) =>
+      false;
+}
+

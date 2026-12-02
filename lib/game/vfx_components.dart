@@ -1987,41 +1987,54 @@ class ComboPraiseCalloutVfx extends PositionComponent {
   }
 }
 
-/// Swirling cyan/gold sparkle burst spawned over every block transformed by the `Shuffle` booster.
+/// Swirling cyan/gold/magenta sparkle burst spawned over every block transformed by `Shuffle`.
 class ShuffleSparkVfx extends PositionComponent {
   final Color accentColor;
   final double cellSize;
   final List<_VfxParticle> _particles = [];
+  final List<ui.RSTransform> _transforms = [];
+  final List<ui.Rect> _rects = [];
+  final List<Color> _colors = [];
   double _elapsed = 0.0;
-  static const double _duration = 0.52;
+  static const double _duration = 0.62;
 
-  ui.Image? _haloImg;
   final ui.Paint _additivePaint = ui.Paint()..blendMode = BlendMode.plus;
+  final ui.Paint _haloPaint = ui.Paint()..blendMode = BlendMode.plus;
   final ui.Paint _ringPaint = ui.Paint()..style = PaintingStyle.stroke;
 
   ShuffleSparkVfx({
     required Vector2 centerPos,
     required this.accentColor,
     required this.cellSize,
-  }) : super(position: centerPos, priority: 212) {
-    _haloImg = _safeFlameImage('Explosion_Halo.png');
+  }) : super(position: centerPos, priority: 214) {
     final rng = math.Random();
-    for (int i = 0; i < 10; i++) {
-      final angle = (i / 10.0) * math.pi * 2.0 + rng.nextDouble() * 0.4;
-      final speed = cellSize * (1.2 + rng.nextDouble() * 1.9);
+    const paletteColors = <Color>[
+      Color(0xFF22D3EE), // Vibrant cyan
+      Color(0xFFFFD633), // Rich gold
+      Color(0xFFFF4FA3), // Magenta cube accent
+      Colors.white,
+    ];
+    const particleCount = 10;
+    for (int i = 0; i < particleCount; i++) {
+      final angle =
+          (i / particleCount) * math.pi * 2.0 + rng.nextDouble() * 0.42;
+      final speed = cellSize * (1.6 + rng.nextDouble() * 2.5);
+      final tangAngle = angle + math.pi * 0.32;
+      final vx =
+          math.cos(angle) * speed * 0.78 + math.cos(tangAngle) * speed * 0.48;
+      final vy =
+          math.sin(angle) * speed * 0.78 + math.sin(tangAngle) * speed * 0.48;
       _particles.add(
         _VfxParticle(
           pos: ui.Offset(
-            math.cos(angle) * cellSize * 0.16,
-            math.sin(angle) * cellSize * 0.16,
+            math.cos(angle) * cellSize * 0.14,
+            math.sin(angle) * cellSize * 0.14,
           ),
-          vel: ui.Offset(math.cos(angle) * speed, math.sin(angle) * speed),
-          size: cellSize * (0.18 + rng.nextDouble() * 0.16),
-          maxLife: 0.30 + rng.nextDouble() * 0.20,
-          color: i % 3 == 0
-              ? Colors.white
-              : (i % 2 == 0 ? const Color(0xFF47F0FF) : accentColor),
-          angularVel: (rng.nextDouble() - 0.5) * 9.0,
+          vel: ui.Offset(vx, vy),
+          size: cellSize * (0.22 + rng.nextDouble() * 0.22),
+          maxLife: 0.34 + rng.nextDouble() * 0.26,
+          color: i % 4 == 3 ? accentColor : paletteColors[i % paletteColors.length],
+          angularVel: (rng.nextDouble() - 0.5) * 14.0,
         ),
       );
     }
@@ -2031,10 +2044,15 @@ class ShuffleSparkVfx extends PositionComponent {
   void update(double dt) {
     super.update(dt);
     _elapsed += dt;
-    final damp = math.pow(0.92, dt * 60.0).toDouble();
+    final damp = math.pow(0.91, dt * 60.0).toDouble();
+    final swirlAngle = dt * 2.2;
+    final cs = math.cos(swirlAngle);
+    final sn = math.sin(swirlAngle);
     for (final p in _particles) {
       p.life -= dt;
-      p.vel = p.vel * damp;
+      final rx = p.vel.dx * cs - p.vel.dy * sn;
+      final ry = p.vel.dx * sn + p.vel.dy * cs;
+      p.vel = ui.Offset(rx * damp, ry * damp);
       p.pos += p.vel * dt;
       p.rotation += p.angularVel * dt;
     }
@@ -2045,46 +2063,47 @@ class ShuffleSparkVfx extends PositionComponent {
 
   @override
   void render(ui.Canvas canvas) {
-    final ringT = (_elapsed / 0.32).clamp(0.0, 1.0);
+    // 1. Hot inner additive glow + primary gold shockwave ring (zero ColorFilter allocs)
+    final ringT = (_elapsed / 0.36).clamp(0.0, 1.0);
     if (ringT < 1.0) {
-      final ease = 1.0 - math.pow(1.0 - ringT, 2.4).toDouble();
-      final r = cellSize * (0.30 + ease * 0.78);
+      final ease = 1.0 - math.pow(1.0 - ringT, 2.5).toDouble();
+      final r = cellSize * (0.26 + ease * 1.02);
       final fade = (1.0 - ringT).clamp(0.0, 1.0);
-      if (_haloImg != null) {
-        _additivePaint.colorFilter = UnityChannelMaskFilters.redChannelTint(
-          accentColor,
-          opacity: fade * 0.72,
-        );
-        canvas.drawImageRect(
-          _haloImg!,
-          ui.Rect.fromLTWH(
-            0,
-            0,
-            _haloImg!.width.toDouble(),
-            _haloImg!.height.toDouble(),
-          ),
-          ui.Rect.fromCircle(center: ui.Offset.zero, radius: r),
-          _additivePaint,
-        );
-      }
+      _haloPaint.color = accentColor.withValues(alpha: fade * 0.28);
+      canvas.drawCircle(ui.Offset.zero, r * 0.96, _haloPaint);
+      _haloPaint.color = Colors.white.withValues(alpha: fade * 0.34);
+      canvas.drawCircle(ui.Offset.zero, r * 0.46, _haloPaint);
+
       _ringPaint
-        ..color = Colors.white.withValues(alpha: fade * 0.80)
-        ..strokeWidth = (cellSize * 0.05 * fade).clamp(1.2, 4.0);
-      canvas.drawCircle(ui.Offset.zero, r * 0.85, _ringPaint);
+        ..color = const Color(0xFFFFEE99).withValues(alpha: fade * 0.90)
+        ..strokeWidth = (cellSize * 0.08 * fade).clamp(1.5, 5.5);
+      canvas.drawCircle(ui.Offset.zero, r * 0.88, _ringPaint);
+    }
+
+    // 2. Crisp secondary cyan shockwave slightly trailing
+    final ring2T = ((_elapsed - 0.06) / 0.36).clamp(0.0, 1.0);
+    if (_elapsed > 0.06 && ring2T < 1.0) {
+      final ease2 = 1.0 - math.pow(1.0 - ring2T, 2.3).toDouble();
+      final r2 = cellSize * (0.20 + ease2 * 1.14);
+      final fade2 = (1.0 - ring2T).clamp(0.0, 1.0);
+      _ringPaint
+        ..color = const Color(0xFF38BDF8).withValues(alpha: fade2 * 0.76)
+        ..strokeWidth = (cellSize * 0.055 * fade2).clamp(1.2, 4.2);
+      canvas.drawCircle(ui.Offset.zero, r2 * 0.92, _ringPaint);
     }
 
     final starImg = SparkleAtlas.starImage;
     if (starImg != null) {
-      final transforms = <ui.RSTransform>[];
-      final rects = <ui.Rect>[];
-      final colors = <Color>[];
+      _transforms.clear();
+      _rects.clear();
+      _colors.clear();
       const halfTile = SparkleAtlas.tileSize * 0.5;
       for (final p in _particles) {
         if (p.life <= 0) continue;
         final t = (p.life / p.maxLife).clamp(0.0, 1.0);
-        final sz = p.size * (0.45 + 0.55 * t);
+        final sz = p.size * (0.48 + 0.58 * t);
         if (sz <= 0.3) continue;
-        transforms.add(
+        _transforms.add(
           ui.RSTransform.fromComponents(
             rotation: p.rotation,
             scale: sz / SparkleAtlas.tileSize,
@@ -2094,22 +2113,128 @@ class ShuffleSparkVfx extends PositionComponent {
             translateY: p.pos.dy,
           ),
         );
-        rects.add(SparkleAtlas.tileRect);
-        colors.add(p.color.withValues(alpha: t * 0.92));
+        _rects.add(SparkleAtlas.tileRect);
+        _colors.add(p.color.withValues(alpha: t * 0.98));
       }
-      if (transforms.isNotEmpty) {
-        _additivePaint.colorFilter = null;
+      if (_transforms.isNotEmpty) {
         canvas.drawAtlas(
           starImg,
-          transforms,
-          rects,
-          colors,
+          _transforms,
+          _rects,
+          _colors,
           BlendMode.modulate,
           null,
           _additivePaint,
         );
       }
     }
+  }
+}
+
+/// Bright curved energy ribbon + zipping comet orb connecting swapped blocks during `Shuffle`.
+class ShuffleSwapArcVfx extends PositionComponent {
+  final ui.Offset startLocal;
+  final ui.Offset ctrlLocal;
+  final ui.Offset endLocal;
+  final double cellSize;
+  final Color arcColor;
+  double _elapsed = 0.0;
+  static const double _duration = 0.38;
+
+  final ui.Path _arcPath = ui.Path();
+  final ui.Paint _glowPaint = ui.Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..blendMode = BlendMode.plus;
+  final ui.Paint _orbPaint = ui.Paint();
+
+  ShuffleSwapArcVfx({
+    required Vector2 startPos,
+    required Vector2 endPos,
+    required this.cellSize,
+    required this.arcColor,
+    required double curveSign,
+  })  : startLocal = ui.Offset.zero,
+        endLocal = ui.Offset(endPos.x - startPos.x, endPos.y - startPos.y),
+        ctrlLocal = _computeCtrlPoint(
+          ui.Offset(endPos.x - startPos.x, endPos.y - startPos.y),
+          cellSize,
+          curveSign,
+        ),
+        super(position: startPos, priority: 213);
+
+  static ui.Offset _computeCtrlPoint(
+    ui.Offset delta,
+    double cellSize,
+    double curveSign,
+  ) {
+    final len = math.max(1.0, delta.distance);
+    final perpX = -delta.dy / len;
+    final perpY = delta.dx / len;
+    final bend = math.max(cellSize * 0.65, len * 0.28) * curveSign;
+    return ui.Offset(delta.dx * 0.5 + perpX * bend, delta.dy * 0.5 + perpY * bend);
+  }
+
+  ui.Offset _eval(double t) {
+    final om = 1.0 - t;
+    return ui.Offset(
+      om * om * startLocal.dx + 2 * om * t * ctrlLocal.dx + t * t * endLocal.dx,
+      om * om * startLocal.dy + 2 * om * t * ctrlLocal.dy + t * t * endLocal.dy,
+    );
+  }
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _elapsed += dt;
+    if (_elapsed >= _duration) {
+      removeFromParent();
+    }
+  }
+
+  @override
+  void render(ui.Canvas canvas) {
+    final p = (_elapsed / _duration).clamp(0.0, 1.0);
+    if (p >= 1.0) return;
+    final headT = Curves.easeInOutCubic.transform(p);
+    final tailT = math.max(0.0, headT - 0.52);
+    final fade = p < 0.72 ? 1.0 : ((1.0 - p) / 0.28).clamp(0.0, 1.0);
+
+    const segs = 8;
+    _arcPath.reset();
+    for (int i = 0; i <= segs; i++) {
+      final s = ui.lerpDouble(tailT, headT, i / segs)!;
+      final pt = _eval(s);
+      if (i == 0) {
+        _arcPath.moveTo(pt.dx, pt.dy);
+      } else {
+        _arcPath.lineTo(pt.dx, pt.dy);
+      }
+    }
+
+    canvas.drawPath(
+      _arcPath,
+      _glowPaint
+        ..color = arcColor.withValues(alpha: 0.42 * fade)
+        ..strokeWidth = (cellSize * 0.20).clamp(5.0, 14.0),
+    );
+    canvas.drawPath(
+      _arcPath,
+      _glowPaint
+        ..color = Colors.white.withValues(alpha: 0.85 * fade)
+        ..strokeWidth = (cellSize * 0.08).clamp(2.2, 5.5),
+    );
+
+    final headPt = _eval(headT);
+    final orbR = cellSize * (0.14 + 0.06 * math.sin(p * math.pi));
+    _orbPaint
+      ..blendMode = BlendMode.plus
+      ..color = arcColor.withValues(alpha: 0.65 * fade);
+    canvas.drawCircle(headPt, orbR * 1.45, _orbPaint);
+    _orbPaint
+      ..blendMode = BlendMode.srcOver
+      ..color = Colors.white.withValues(alpha: 0.95 * fade);
+    canvas.drawCircle(headPt, orbR * 0.75, _orbPaint);
   }
 }
 

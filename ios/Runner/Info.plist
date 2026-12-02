@@ -57,7 +57,7 @@
 		<true/>
 	</dict>
 	<key>NSUserTrackingUsageDescription</key>
-	<string>Your data will be used to deliver personalized ads to you (without revealing your personal infomation)</string>
+	<string>Your data will be used to deliver personalized ads to you (without revealing your personal information)</string>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>
@@ -175,6 +175,10 @@
 		<dict>
 			<key>SKAdNetworkIdentifier</key>
 			<string>mtkv5xt4e6.skadnetwork</string>
+		</dict>
+		<dict>
+			<key>SKAdNetworkIdentifier</key>
+			<string>n38lu8286q.skadnetwork</string>
 		</dict>
 		<dict>
 			<key>SKAdNetworkIdentifier</key>

@@ -1033,6 +1033,20 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
   @visibleForTesting
   double get debugCellSize => _cellSize;
 
+  @visibleForTesting
+  bool get debugHasImmediateAdjacentMergePair {
+    final eligible = _findShuffleEligiblePieces();
+    for (int i = 0; i < eligible.length; i++) {
+      for (int j = i + 1; j < eligible.length; j++) {
+        if (eligible[i].model.number == eligible[j].model.number &&
+            _canDirectlyStepMerge(eligible[i], eligible[j])) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   int get activePiecesCount => _pieces.length;
 
   @visibleForTesting
@@ -2247,6 +2261,18 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
     return depth >= UnityBoardConfig.mergeArmDepth * _cellSize;
   }
 
+  bool _reachesCornerMergeDepth(
+    PieceComponent candidate,
+    double stepDepth,
+    double pushDepth,
+  ) {
+    final minDepth = math.min(stepDepth, pushDepth);
+    if (_reachesMergeDepth(candidate, minDepth)) return true;
+    final maxDepth = math.max(stepDepth, pushDepth);
+    return maxDepth >= 0.18 * _cellSize &&
+        minDepth >= UnityBoardConfig.cornerMergeMinorArmDepth * _cellSize;
+  }
+
   _MergeContactCandidate? _tryMergeStraight(PieceComponent dragged, GridCell dir) {
     final depth = _depthAlong(dir);
     if (depth <= 0.0) return null;
@@ -2274,7 +2300,9 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
     GridCell stepDir,
     GridCell pushDir,
   ) {
-    final depth = math.min(_depthAlong(stepDir), _depthAlong(pushDir));
+    final dStep = _depthAlong(stepDir);
+    final dPush = _depthAlong(pushDir);
+    final depth = math.min(dStep, dPush);
     if (depth <= 0.0) return null;
     if (!_allowsDirection(dragged.model.movement, stepDir)) return null;
 
@@ -2289,7 +2317,7 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
       dir: pushDir,
     );
     if (pair == null) return null;
-    if (!_reachesMergeDepth(pair.$1, depth)) return null;
+    if (!_reachesCornerMergeDepth(pair.$1, dStep, dPush)) return null;
 
     return _MergeContactCandidate(
       target: pair.$1,
@@ -2630,7 +2658,7 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
 
       final towardPx = delta.x * dir.$1 + delta.y * dir.$2;
       final perpPx = (delta.x * dir.$2.abs() + delta.y * dir.$1.abs()).abs();
-      if (perpPx > 0.45 * _cellSize) continue;
+      if (perpPx > 0.62 * _cellSize) continue;
 
       // Case A: Already adjacent (`0` empty cell gap between `dragged` and `target`)
       final adjacent = _tryGetMergeCandidate(
@@ -2656,7 +2684,7 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
         continue;
       }
 
-      // Case B: Approaching across 1 open cell straight toward a mergeable target
+      // Case B: Approaching across 1 open cell straight or angled toward a mergeable target
       final nextCol = model.col + dir.$1;
       final nextRow = model.row + dir.$2;
       if (!_canOccupy(model, nextCol, nextRow)) continue;
@@ -2667,7 +2695,7 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
         dir: dir,
       );
       if (nextStepMerge == null) continue;
-      if (towardPx < 0.14 * _cellSize || towardPx < perpPx * 0.70) continue;
+      if (towardPx < 0.12 * _cellSize || towardPx < perpPx * 0.45) continue;
 
       final gapCells = (1.0 - towardPx / _cellSize).clamp(0.0, 1.0);
       final strength =
@@ -2692,16 +2720,16 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
     Vector2 rawDesiredOrigin,
   ) {
     final match = _findNearbyMergeMagnet(dragged, rawDesiredOrigin);
-    if (match == null || match.towardPx <= 0.08 * _cellSize) {
+    if (match == null || match.towardPx <= 0.02 * _cellSize) {
       return rawDesiredOrigin;
     }
 
     final assistPx = match.gapCells > 0.0
-        ? (((match.towardPx / _cellSize - 0.14) / 0.41).clamp(0.0, 1.0)) *
-            0.17 *
+        ? (((match.towardPx / _cellSize - 0.12) / 0.40).clamp(0.0, 1.0)) *
+            0.19 *
             _cellSize
-        : ((match.towardPx / (0.25 * _cellSize)).clamp(0.0, 1.0)) *
-            0.09 *
+        : ((match.towardPx / (0.20 * _cellSize)).clamp(0.0, 1.0)) *
+            0.11 *
             _cellSize;
     if (assistPx <= 1e-4) return rawDesiredOrigin;
 
@@ -3732,11 +3760,16 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
   bool get _hasValidShuffleMove {
     final eligible = _findShuffleEligiblePieces();
     if (eligible.length < 2) return false;
-    final firstNum = eligible.first.model.number;
-    for (int i = 1; i < eligible.length; i++) {
-      if (eligible[i].model.number != firstNum) return true;
+    final counts = <int, int>{};
+    for (final p in eligible) {
+      final n = p.model.number!;
+      counts[n] = (counts[n] ?? 0) + 1;
     }
-    return false;
+    if (counts.length < 2) return false;
+    final hasDuplicate = counts.values.any((c) => c >= 2);
+    if (!hasDuplicate) return false;
+    final pairs = _collectShuffleCandidatePairs(eligible);
+    return pairs.legalAdj.isNotEmpty || pairs.reachable.isNotEmpty;
   }
 
   /// Picks two valid `1x1` destination cells on the board for splitting [target] in half:
@@ -3865,86 +3898,323 @@ class BlockOrderGame extends FlameGame with DragCallbacks {
     return false;
   }
 
+  /// True iff [dragged] can step 1 grid cell along [dir] from ([originCol], [originRow])
+  /// cleanly across `_playableGrid` and touch ONLY [target] (matching `_tryGetMergeCandidate`).
+  bool _canStepIntoTargetAt(
+    PieceComponent dragged,
+    PieceComponent target,
+    int originCol,
+    int originRow,
+    GridCell dir,
+  ) {
+    final draggedModel = dragged.model;
+    if (!_allowsDirection(draggedModel.movement, dir)) return false;
+    final gridLen = _gridCols * _gridRows;
+    if (_playableGrid.length != gridLen || _occupancyGrid.length != gridLen) {
+      return false;
+    }
+
+    final desiredCol = originCol + dir.$1;
+    final desiredRow = originRow + dir.$2;
+    final draggedId = draggedModel.id;
+    final targetId = target.model.id;
+    bool hitTarget = false;
+
+    for (final cell in draggedModel.localCells) {
+      final c = desiredCol + cell.$1;
+      final r = desiredRow + cell.$2;
+      if (c < 0 || c >= _gridCols || r < 0 || r >= _gridRows) return false;
+      final idx = r * _gridCols + c;
+      if (_playableGrid[idx] == 0) return false;
+      final occIdx = _occupancyGrid[idx];
+      if (occIdx < 0 || occIdx >= _pieces.length) continue;
+      final other = _pieces[occIdx];
+      if (other.isFlyingOrSwallowed || other.model.id == draggedId) continue;
+      if (other.model.id == targetId) {
+        hitTarget = true;
+      } else {
+        return false;
+      }
+    }
+    return hitTarget;
+  }
+
+  /// True iff [a] and [b] are currently side-by-side AND dragging one by 1 cell
+  /// legally merges them (not blocked by pinned/arrow rules, walls, or a third piece).
+  bool _canDirectlyStepMerge(PieceComponent a, PieceComponent b) {
+    const dirs = <GridCell>[(1, 0), (-1, 0), (0, 1), (0, -1)];
+    for (final dir in dirs) {
+      if (_canStepIntoTargetAt(a, b, a.model.col, a.model.row, dir)) {
+        return true;
+      }
+      if (_canStepIntoTargetAt(b, a, b.model.col, b.model.row, dir)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool _canSlideToMergeOneWay(PieceComponent mover, PieceComponent target) {
+    if (mover.model.movement.isPinned) return false;
+    final gridLen = _gridCols * _gridRows;
+    if (_playableGrid.length != gridLen || _occupancyGrid.length != gridLen) {
+      return false;
+    }
+    const dirs = <GridCell>[(1, 0), (-1, 0), (0, 1), (0, -1)];
+    final start = (mover.model.col, mover.model.row);
+    final visited = <GridCell>{start};
+    final queue = <GridCell>[start];
+    int head = 0;
+
+    while (head < queue.length && visited.length < 64) {
+      final cur = queue[head++];
+      for (final dir in dirs) {
+        if (!_allowsDirection(mover.model.movement, dir)) continue;
+        if (_canStepIntoTargetAt(mover, target, cur.$1, cur.$2, dir)) {
+          return true;
+        }
+        final next = (cur.$1 + dir.$1, cur.$2 + dir.$2);
+        if (visited.contains(next)) continue;
+        if (_canOccupy(mover.model, next.$1, next.$2)) {
+          visited.add(next);
+          queue.add(next);
+        }
+      }
+    }
+    return false;
+  }
+
+  ({
+    List<(int, int)> legalAdj,
+    List<(int, int)> reachable,
+    List<(int, int)> edgeAdj,
+  }) _collectShuffleCandidatePairs(List<PieceComponent> eligible) {
+    final legalAdj = <(int, int)>[];
+    final reachable = <(int, int)>[];
+    final edgeAdj = <(int, int)>[];
+    for (int i = 0; i < eligible.length; i++) {
+      for (int j = i + 1; j < eligible.length; j++) {
+        final a = eligible[i];
+        final b = eligible[j];
+        if (_canDirectlyStepMerge(a, b)) {
+          legalAdj.add((i, j));
+          edgeAdj.add((i, j));
+        } else {
+          if (_piecesShareGridEdge(a, b)) {
+            edgeAdj.add((i, j));
+          }
+          if (_canSlideToMergeOneWay(a, b) || _canSlideToMergeOneWay(b, a)) {
+            reachable.add((i, j));
+          }
+        }
+      }
+    }
+    return (legalAdj: legalAdj, reachable: reachable, edgeAdj: edgeAdj);
+  }
+
   /// Triggers the `Shuffle` Power-Up:
   /// Smart-shuffles `number` values across unlocked numbered pieces (`!isDud && !isFrozen`)
   /// preserving the exact multiset of numbers (zero softlock / zero polyomino overlap!)
-  /// while maximizing adjacent matching pairs so the player gets fresh immediate merges!
+  /// and **guaranteeing** at least one matching pair placed on a legally mergeable
+  /// adjacent edge whenever possible so the board never stays stuck after Shuffle.
   bool triggerShufflePowerUp() {
     if (!_canInteract) return false;
     final eligible = _findShuffleEligiblePieces();
     if (eligible.length < 2) return false;
 
     final original = <int>[for (final p in eligible) p.model.number!];
-    final distinctCount = original.toSet().length;
-    if (distinctCount < 2) return false;
+    final counts = <int, int>{};
+    for (final n in original) {
+      counts[n] = (counts[n] ?? 0) + 1;
+    }
+    if (counts.length < 2) return false;
+
+    final dupValues = <int>[
+      for (final e in counts.entries)
+        if (e.value >= 2) e.key,
+    ];
+    final pairs = _collectShuffleCandidatePairs(eligible);
+    if (dupValues.isEmpty ||
+        (pairs.legalAdj.isEmpty && pairs.reachable.isEmpty)) {
+      return false;
+    }
 
     if (paused) resumeEngine();
     _cancelDrag(silent: true);
     cancelHammerTargeting();
     _notifyFirstAction();
 
-    // Precompute adjacency pairs among eligible pieces for O(1) candidate scoring
-    final adjPairs = <(int, int)>[];
-    for (int i = 0; i < eligible.length; i++) {
-      for (int j = i + 1; j < eligible.length; j++) {
-        if (_piecesShareGridEdge(eligible[i], eligible[j])) {
-          adjPairs.add((i, j));
-        }
+    final rng = math.Random();
+    final legalSet = <(int, int)>{...pairs.legalAdj};
+    final reachSet = <(int, int)>{...pairs.reachable};
+    final primaryPairs =
+        pairs.legalAdj.isNotEmpty ? pairs.legalAdj : pairs.reachable;
+
+    int scoreCandidate(List<int> cand) {
+      int changed = 0;
+      for (int i = 0; i < cand.length; i++) {
+        if (cand[i] != original[i]) changed++;
       }
+      int legalMatches = 0;
+      for (final (i, j) in pairs.legalAdj) {
+        if (cand[i] == cand[j]) legalMatches++;
+      }
+      int reachMatches = 0;
+      for (final (i, j) in pairs.reachable) {
+        if (cand[i] == cand[j]) reachMatches++;
+      }
+      int edgeMatches = 0;
+      for (final (i, j) in pairs.edgeAdj) {
+        if (cand[i] == cand[j]) edgeMatches++;
+      }
+
+      final hasPlayablePair = pairs.legalAdj.isNotEmpty
+          ? legalMatches > 0
+          : reachMatches > 0;
+      int score = 0;
+      if (hasPlayablePair) score += 10000;
+      if (changed >= 2) score += 500;
+      score += legalMatches * 30 + reachMatches * 10 + edgeMatches * 4 + changed * 2;
+      if (changed == 0) score -= 5000;
+      return score;
     }
 
-    final rng = math.Random();
     List<int>? bestPerm;
     int bestScore = -1000000;
 
-    for (int attempt = 0; attempt < 36; attempt++) {
-      final candidate = List<int>.from(original)..shuffle(rng);
-      int changed = 0;
-      for (int i = 0; i < candidate.length; i++) {
-        if (candidate[i] != original[i]) changed++;
-      }
-      if (changed < 2) continue;
-
-      int score = changed * 2;
-      for (final (i, j) in adjPairs) {
-        if (candidate[i] == candidate[j]) {
-          score += 12;
-        }
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestPerm = candidate;
+    void consider(List<int> cand) {
+      final s = scoreCandidate(cand);
+      if (s > bestScore) {
+        bestScore = s;
+        bestPerm = cand;
       }
     }
 
-    // Deterministic fallback (e.g. 2-piece board `[2, 4]` -> `[4, 2]`)
-    if (bestPerm == null) {
-      bestPerm = List<int>.from(original);
-      for (int i = 1; i < bestPerm.length; i++) {
-        if (bestPerm[i] != bestPerm[0]) {
-          final tmp = bestPerm[0];
-          bestPerm[0] = bestPerm[i];
-          bestPerm[i] = tmp;
-          break;
+    // 1. Constructive guaranteed-merge candidates: explicitly force a duplicate `(v, v)`
+    // onto a legally mergeable adjacent (or reachable) pair `(i, j)`, then shuffle the rest.
+    final shuffledPairs = List<(int, int)>.from(primaryPairs)..shuffle(rng);
+    final shuffledDups = List<int>.from(dupValues)..shuffle(rng);
+    int constructiveCount = 0;
+    for (int round = 0; round < 12 && constructiveCount < 64; round++) {
+      for (final (pi, pj) in shuffledPairs) {
+        for (final v in shuffledDups) {
+          if (constructiveCount >= 64) break;
+          constructiveCount++;
+          final cand = List<int>.filled(eligible.length, -1);
+          cand[pi] = v;
+          cand[pj] = v;
+
+          final remVals = <int>[];
+          int removed = 0;
+          for (final x in original) {
+            if (x == v && removed < 2) {
+              removed++;
+            } else {
+              remVals.add(x);
+            }
+          }
+          remVals.shuffle(rng);
+          int ri = 0;
+          for (int k = 0; k < cand.length; k++) {
+            if (cand[k] == -1) {
+              cand[k] = remVals[ri++];
+            }
+          }
+          // If only `changed == 0` happened among remaining slots, try swapping two distinct non-pair items.
+          int changed = 0;
+          for (int k = 0; k < cand.length; k++) {
+            if (cand[k] != original[k]) changed++;
+          }
+          if (changed < 2) {
+            outer:
+            for (int a = 0; a < cand.length; a++) {
+              if (a == pi || a == pj) continue;
+              for (int b = a + 1; b < cand.length; b++) {
+                if (b == pi || b == pj || cand[a] == cand[b]) continue;
+                final tmp = cand[a];
+                cand[a] = cand[b];
+                cand[b] = tmp;
+                break outer;
+              }
+            }
+          }
+          consider(cand);
         }
       }
     }
 
+    // 2. Also evaluate pure random shuffles for extra variety across non-primary blocks.
+    for (int attempt = 0; attempt < 24; attempt++) {
+      final cand = List<int>.from(original)..shuffle(rng);
+      final hasMatch = legalSet.any((p) => cand[p.$1] == cand[p.$2]) ||
+          (legalSet.isEmpty && reachSet.any((p) => cand[p.$1] == cand[p.$2]));
+      if (!hasMatch) continue;
+      consider(cand);
+    }
+
+    final resolvedPerm = bestPerm;
+    if (resolvedPerm == null) return false;
+
+    final changedPieces = <PieceComponent>[];
     for (int i = 0; i < eligible.length; i++) {
       final p = eligible[i];
-      final nextNum = bestPerm[i];
+      final nextNum = resolvedPerm[i];
+      if (nextNum != original[i]) {
+        changedPieces.add(p);
+      }
       p.model.number = nextNum;
       final newStyle = palette.styleFor(number: nextNum, isFrozen: false);
-      p.triggerShuffleRefresh(newStyle: newStyle);
+      p.triggerShuffleRefresh(
+        newStyle: newStyle,
+        delay: (i * 0.020).clamp(0.0, 0.16),
+      );
       _pendingNumberPrewarms.add((p, nextNum * 2));
+    }
+
+    final sparkTargets = changedPieces.isNotEmpty ? changedPieces : eligible;
+    const maxSparkCount = 8;
+    final sparkStep = sparkTargets.length <= maxSparkCount
+        ? 1
+        : (sparkTargets.length / maxSparkCount).ceil();
+    for (int s = 0, spawned = 0;
+        s < sparkTargets.length && spawned < maxSparkCount;
+        s += sparkStep, spawned++) {
+      final p = sparkTargets[s];
+      final sparkStyle = palette.styleFor(number: p.model.number, isFrozen: false);
       _addToBoardStage(
         ShuffleSparkVfx(
           centerPos: p.worldCenter,
-          accentColor: newStyle.topBright,
+          accentColor: sparkStyle.topBright,
           cellSize: _cellSize,
         ),
       );
     }
+
+    const arcColors = <Color>[
+      Color(0xFF22D3EE),
+      Color(0xFFFFD633),
+      Color(0xFFFF4FA3),
+    ];
+    for (int k = 0; k < changedPieces.length && k < 5; k++) {
+      final fromP = changedPieces[k];
+      final toP = changedPieces[(k + 1) % changedPieces.length];
+      if (identical(fromP, toP)) continue;
+      _addToBoardStage(
+        ShuffleSwapArcVfx(
+          startPos: fromP.worldCenter,
+          endPos: toP.worldCenter,
+          cellSize: _cellSize,
+          arcColor: arcColors[k % arcColors.length],
+          curveSign: k.isEven ? 1.0 : -1.0,
+        ),
+      );
+    }
+
+    // Punchy micro board shake & zoom pop when the board shuffles
+    _mergeImpactShakeElapsed = 0.0;
+    _mergeImpactShakeDuration = 0.26;
+    _mergeImpactShakeAmpPx = _cellSize * 0.032;
+    _mergeImpactZoomPunch = 0.018;
 
     audio.playPowerUpSelect();
     audio.playAttract();

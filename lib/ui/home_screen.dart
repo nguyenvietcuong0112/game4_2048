@@ -53,6 +53,7 @@ class _HomeScreenState extends State<HomeScreen>
   bool _pendingPlayAfterLifeRecovery = false;
   _HomeTab _activeTab = _HomeTab.home;
   ShopScrollSection _shopSection = ShopScrollSection.top;
+  int? _journeyWinClaimLevel;
 
   @override
   void initState() {
@@ -83,14 +84,22 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _checkPendingJourneyShowcase() {
     if (!mounted) return;
-    if (widget.progress.consumePendingJourneyUnlockShowcase()) {
-      setState(() => _activeTab = _HomeTab.journey);
-      _showToast('Journey Unlocked!');
+    final winLv = widget.progress.consumePendingJourneyWinLevel();
+    final showcase = widget.progress.consumePendingJourneyUnlockShowcase();
+    if (showcase || winLv != null) {
+      setState(() {
+        _journeyWinClaimLevel = winLv;
+        _activeTab = _HomeTab.journey;
+      });
+      if (winLv == null || winLv == PlayerProgressService.journeyUnlockLevel) {
+        _showToast('Journey Unlocked!');
+      }
     }
   }
 
   void _openShopTab([ShopScrollSection section = ShopScrollSection.top]) {
     setState(() {
+      _journeyWinClaimLevel = null;
       _activeTab = _HomeTab.shop;
       _shopSection = section;
     });
@@ -101,6 +110,7 @@ class _HomeScreenState extends State<HomeScreen>
     if (state == AppLifecycleState.resumed) {
       widget.progress.syncLivesRegen();
       _syncLifeRegenTicker();
+      AdsManager.ensureBannerShown('home', level: widget.progress.currentLevel);
       if (_showMoreLivesModal &&
           _pendingPlayAfterLifeRecovery &&
           widget.progress.canPlay()) {
@@ -304,6 +314,13 @@ class _HomeScreenState extends State<HomeScreen>
               else if (_activeTab == _HomeTab.journey)
                 JourneyView(
                   progress: widget.progress,
+                  audio: widget.audio,
+                  pendingWinClaimLevel: _journeyWinClaimLevel,
+                  onWinClaimShowcaseFinished: () {
+                    if (mounted && _journeyWinClaimLevel != null) {
+                      setState(() => _journeyWinClaimLevel = null);
+                    }
+                  },
                   topClearance: topHudClearance,
                   bottomClearance: navTotalClearance,
                   bannerClearance: bottomBannerH,
@@ -517,15 +534,23 @@ class _HomeScreenState extends State<HomeScreen>
                   },
                   onSelectHome: () {
                     widget.audio.playClick();
-                    setState(() => _activeTab = _HomeTab.home);
+                    setState(() {
+                      _journeyWinClaimLevel = null;
+                      _activeTab = _HomeTab.home;
+                    });
                   },
                   onSelectJourney: () {
                     widget.audio.playClick();
                     if (!journeyUnlocked) {
-                      _showToast('Unlock at Level 20!');
+                      _showToast(
+                        'Unlock at Level ${PlayerProgressService.journeyUnlockLevel}!',
+                      );
                       return;
                     }
-                    setState(() => _activeTab = _HomeTab.journey);
+                    setState(() {
+                      _journeyWinClaimLevel = null;
+                      _activeTab = _HomeTab.journey;
+                    });
                   },
                 ),
               ),
@@ -624,11 +649,11 @@ class _HomeScreenState extends State<HomeScreen>
     faceTop: Colors.white,
     faceBottom: Colors.white,
     strokeColor: Color(0xFF0A2A78),
-    strokeRatio: 0.16,
+    strokeRatio: 0.105,
     underlayColor: Color(0xCC04123E),
-    underlayYRatio: 0.08,
+    underlayYRatio: 0.028,
     fontFamily: 'Baloo2',
-    fontWeight: FontWeight.w900,
+    fontWeight: FontWeight.w800,
   );
 
   Widget _buildHomeSettingsOverlay(BuildContext context) {
@@ -1193,14 +1218,13 @@ class _HomePlayButtonState extends State<_HomePlayButton> {
   static const _playLabelMaterial = UnityTextMaterial(
     faceTop: Colors.white,
     faceBottom: Colors.white,
-    strokeColor: Color(0xFF094E00),
-    strokeRatio: 0.16,
-    outerStrokeColor: Color(0xFF053300),
-    outerStrokeRatio: 0.22,
-    underlayColor: Color(0xCC042800),
-    underlayYRatio: 0.08,
+    strokeColor: Color(0xFF025D00),
+    strokeRatio: 0.105,
+    underlayColor: Color(0xCC014400),
+    underlayYRatio: 0.028,
+    letterSpacing: 0.3,
     fontFamily: 'Baloo2',
-    fontWeight: FontWeight.w900,
+    fontWeight: FontWeight.w800,
   );
 
   @override
@@ -1463,7 +1487,7 @@ class _HomeBottomNavDock extends StatelessWidget {
     final activeLabel = switch (activeTab) {
       _HomeTab.shop => 'Shop',
       _HomeTab.home => 'Home',
-      _HomeTab.journey => 'Journey',
+      _HomeTab.journey => 'Gallery',
     };
 
     final activeKey = switch (activeTab) {

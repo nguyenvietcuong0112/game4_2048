@@ -10,7 +10,7 @@ import 'unity_ui_kit.dart';
 ///   (`"LEVEL UP"` / `"TIME FREEZE"` / `"SHUFFLE"` / `"HAMMER"`, `fontSize = 90.5`) AND description
 ///   (`fontSize = 48.0`) plus top-right `Button_Close.png` (`123.22 x 124.25`)
 /// - Side-by-side horizontal offer row:
-///   - Left `CoinPurchasePanel`: green `Glow_02` aura, large icon + floating `'x3'` (`fontSize = 118`),
+///   - Left `CoinPurchasePanel`: green `Glow_02` aura, large icon + floating `'x1'` (`fontSize = 118`),
 ///     2-line `Button_CTA.png` (`414.3 x 192.7`) with `"Buy"` on top and coin price below
 ///   - Right `AdsPurchasePanel`: cyan `Glow_02` aura, large icon + floating `'x1'` (`fontSize = 118`),
 ///     `Button_Blue.png` (`416.7 x 192.7`) with `Icon_Ad.png` + `"Watch"`
@@ -23,6 +23,7 @@ class PowerUpBuyPopup extends StatelessWidget {
   final VoidCallback? onInsufficientCoins;
   final VoidCallback onWatchAd;
   final VoidCallback onClose;
+  final VoidCallback? onCoinsTap;
 
   const PowerUpBuyPopup({
     super.key,
@@ -34,6 +35,7 @@ class PowerUpBuyPopup extends StatelessWidget {
     this.onInsufficientCoins,
     required this.onWatchAd,
     required this.onClose,
+    this.onCoinsTap,
   });
 
   BoosterType get resolvedBoosterType =>
@@ -63,7 +65,12 @@ class PowerUpBuyPopup extends StatelessWidget {
             Positioned(
               left: ux(context, UnityCoinsWidget.hudLeftUnity),
               top: ux(context, UnityCoinsWidget.hudTopUnity),
-              child: UnityCoinsWidget(coins: playerCoins),
+              child: GestureDetector(
+                key: const ValueKey('powerup_buy_coins_btn'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onCoinsTap,
+                child: UnityCoinsWidget(coins: playerCoins),
+              ),
             ),
 
             // 2. Main `PowerUpBuyView` Content (`Ribbon` + Side-by-Side `CoinPurchasePanel` & `AdsPurchasePanel`)
@@ -146,11 +153,11 @@ class PowerUpBuyPopup extends StatelessWidget {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          // Left: `CoinPurchasePanel` (`x3` + Green `Buy` + Coin Inset)
+                          // Left: `CoinPurchasePanel` (`x1` + Green `Buy` + Coin Inset)
                           Expanded(
                             child: _PowerUpOfferColumn(
                               boosterType: type,
-                              amountText: 'x3',
+                              amountText: 'x1',
                               glowColor: const Color(0xCC15D334),
                               button: _PowerUpStackedBuyButton(
                                 label: 'Buy',
@@ -232,7 +239,7 @@ class _PowerUpOfferColumn extends StatelessWidget {
                 type: boosterType,
                 size: ux(context, iconSize),
               ),
-              // Floating `'x3'` / `'x1'` at bottom-right
+              // Floating `'x1'` at bottom-right
               Positioned(
                 right: ux(context, 28),
                 bottom: ux(context, 18),

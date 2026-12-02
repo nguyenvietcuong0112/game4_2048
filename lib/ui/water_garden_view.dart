@@ -201,7 +201,6 @@ class _WaterGardenViewState extends State<WaterGardenView>
   bool _showClaimModal = false;
   bool _showingNextVase = false;
   bool _milestoneClaimed = false;
-  bool _claimX2InFlight = false;
   bool _sfxPourTriggered = false;
   bool _sfxGrowTriggered = false;
   bool _sfxBloomTriggered = false;
@@ -236,10 +235,12 @@ class _WaterGardenViewState extends State<WaterGardenView>
       duration: Duration(milliseconds: totalDurationMs),
     )..addListener(_handleSequenceAudioTick);
 
-    _ambientCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 5600),
-    )..repeat();
+    _ambientCtrl = AnimationController.unbounded(vsync: this)
+      ..animateWith(
+        ContinuousCycleSimulation(
+          cycleDuration: const Duration(milliseconds: 5600),
+        ),
+      );
 
     _nextVaseCtrl = AnimationController(
       vsync: this,
@@ -395,39 +396,13 @@ class _WaterGardenViewState extends State<WaterGardenView>
   }
 
   void _handleClaimTapped() {
-    if (widget.isActionBusy || _claimX2InFlight || _milestoneClaimed) return;
+    if (widget.isActionBusy || _milestoneClaimed) return;
     _milestoneClaimed = true;
     _fastForwardSequenceIfRunning();
     widget.audio?.playGardenNewVaseReveal();
     widget.onClaimMilestone();
     if (!mounted) return;
     setState(() {
-      _showClaimModal = false;
-      _showingNextVase = true;
-    });
-    _nextVaseCtrl.forward(from: 0.0);
-  }
-
-  Future<void> _handleClaimX2Tapped() async {
-    if (widget.isActionBusy || _claimX2InFlight || _milestoneClaimed) return;
-    final onClaimX2 = widget.onClaimMilestoneX2;
-    if (onClaimX2 == null) {
-      _handleClaimTapped();
-      return;
-    }
-    setState(() => _claimX2InFlight = true);
-    final rewarded = await onClaimX2();
-    if (!mounted) return;
-    if (!rewarded) {
-      // Ad cancelled or unavailable -> keep Congrats Popup open so player can retry or claim 1x!
-      setState(() => _claimX2InFlight = false);
-      return;
-    }
-    _milestoneClaimed = true;
-    _fastForwardSequenceIfRunning();
-    widget.audio?.playGardenNewVaseReveal();
-    setState(() {
-      _claimX2InFlight = false;
       _showClaimModal = false;
       _showingNextVase = true;
     });
@@ -507,142 +482,187 @@ class _WaterGardenViewState extends State<WaterGardenView>
               fit: StackFit.expand,
               alignment: Alignment.center,
               children: [
-                // 0. Old-Theme Royal-Indigo Backdrop (when standalone) + Magical Golden/Cyan Stage Spotlight
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: RepaintBoundary(
-                      child: AnimatedBuilder(
-                        animation: Listenable.merge([
-                          _ambientCtrl,
-                          _entranceCtrl,
-                        ]),
-                        builder: (context, _) {
-                          final enterOpacity = widget.playEntranceAnim
-                              ? Curves.easeOutCubic.transform(
-                                  _entranceCtrl.value.clamp(0.0, 1.0),
-                                )
-                              : 1.0;
-                          return Opacity(
-                            opacity: enterOpacity,
-                            child: SizedBox.expand(
-                              child: CustomPaint(
-                                painter: _OldThemeStageBackdropPainter(
-                                  drawSolidScrim: widget.showGardenBackdrop,
-                                  ambientPhase:
-                                      _ambientCtrl.value * math.pi * 2.0,
-                                  stageCenterYFraction:
-                                      ((stageTop + stageAvailH * 0.43) / safeH)
-                                          .clamp(0.28, 0.58),
+                if (!_showClaimModal) ...[
+                  // 0. Old-Theme Royal-Indigo Backdrop (when standalone) + Magical Golden/Cyan Stage Spotlight
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: RepaintBoundary(
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([
+                            _ambientCtrl,
+                            _entranceCtrl,
+                          ]),
+                          builder: (context, _) {
+                            final enterOpacity = widget.playEntranceAnim
+                                ? Curves.easeOutCubic.transform(
+                                    _entranceCtrl.value.clamp(0.0, 1.0),
+                                  )
+                                : 1.0;
+                            return Opacity(
+                              opacity: enterOpacity,
+                              child: SizedBox.expand(
+                                child: CustomPaint(
+                                  painter: _OldThemeStageBackdropPainter(
+                                    drawSolidScrim: widget.showGardenBackdrop,
+                                    ambientPhase:
+                                        _ambientCtrl.value * math.pi * 2.0,
+                                    stageCenterYFraction:
+                                        ((stageTop + stageAvailH * 0.43) /
+                                                safeH)
+                                            .clamp(0.28, 0.58),
+                                  ),
                                 ),
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
                     ),
                   ),
-                ),
 
-                // 1. Central 3D Vase, Volumetric Water, Pouring Potion Jar & Bouquet Stage
-                Positioned(
-                  top: stageTop,
-                  left: 6,
-                  right: 6,
-                  height: stageAvailH,
-                  child: Center(
-                    child: FittedBox(
-                      fit: BoxFit.contain,
-                      child: SizedBox(
-                        key: const ValueKey('garden_vase_stage'),
-                        width: 380,
-                        height: 448,
-                        child: RepaintBoundary(
-                          child: AnimatedBuilder(
-                            animation: stageListenable,
-                            builder: (context, _) {
-                              final enterT = Curves.easeOutCubic.transform(
-                                _entranceCtrl.value.clamp(0.0, 1.0),
-                              );
-                              final ambientPhase =
-                                  _ambientCtrl.value * math.pi * 2.0;
+                  // 1. Central 3D Vase, Volumetric Water, Pouring Potion Jar & Bouquet Stage
+                  Positioned(
+                    top: stageTop,
+                    left: 6,
+                    right: 6,
+                    height: stageAvailH,
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        child: SizedBox(
+                          key: const ValueKey('garden_vase_stage'),
+                          width: 380,
+                          height: 448,
+                          child: RepaintBoundary(
+                            child: AnimatedBuilder(
+                              animation: stageListenable,
+                              builder: (context, _) {
+                                final enterT = Curves.easeOutCubic.transform(
+                                  _entranceCtrl.value.clamp(0.0, 1.0),
+                                );
+                                final ambientPhase =
+                                    _ambientCtrl.value * math.pi * 2.0;
 
-                              if (_showingNextVase) {
-                                final rawNext =
-                                    _nextVaseCtrl.value.clamp(0.0, 1.0);
-                                final popT =
-                                    Curves.easeOutBack.transform(rawNext);
-                                final sparkleBurst =
-                                    (1.0 - rawNext).clamp(0.0, 1.0);
+                                if (_showingNextVase) {
+                                  final rawNext =
+                                      _nextVaseCtrl.value.clamp(0.0, 1.0);
+                                  final popT =
+                                      Curves.easeOutBack.transform(rawNext);
+                                  final sparkleBurst =
+                                      (1.0 - rawNext).clamp(0.0, 1.0);
+                                  return Transform.translate(
+                                    offset: Offset(0, (1.0 - popT) * 18.0),
+                                    child: Transform.scale(
+                                      scale:
+                                          (0.80 + 0.20 * popT).clamp(0.5, 1.2),
+                                      child: CustomPaint(
+                                        painter: _WaterGardenMasterPainter(
+                                          config: activeCfg,
+                                          oldWaterProgress: 0.0,
+                                          waterProgress: 0.0,
+                                          jarEnterProgress: 0.0,
+                                          pourProgress: 0.0,
+                                          jarExitProgress: 1.0,
+                                          bloomProgress: 0.0,
+                                          raysProgress: sparkleBurst * 0.70,
+                                          finalBlockNumber:
+                                              widget.finalBlockNumber,
+                                          ambientPhase: ambientPhase,
+                                          is100Percent: false,
+                                          isNewVaseReveal: true,
+                                          newVaseSparkleT: rawNext,
+                                          stepIndex: 0,
+                                          totalSteps: activeCfg.totalSteps,
+                                          didAdvanceStep: false,
+                                          spriteVersion:
+                                              _GardenFlowerSpriteCache
+                                                  .instance.version.value,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                }
+
+                                final tWater = _waterRiseAnim.value;
+                                final currentProgress = ui.lerpDouble(
+                                  widget.advanceResult.oldProgress,
+                                  widget.advanceResult.newProgress,
+                                  tWater,
+                                )!;
+
                                 return Transform.translate(
-                                  offset: Offset(0, (1.0 - popT) * 18.0),
+                                  offset: Offset(0, (1.0 - enterT) * 20.0),
                                   child: Transform.scale(
-                                    scale: (0.80 + 0.20 * popT).clamp(0.5, 1.2),
+                                    scale: 0.90 + 0.10 * enterT,
                                     child: CustomPaint(
                                       painter: _WaterGardenMasterPainter(
                                         config: activeCfg,
-                                        oldWaterProgress: 0.0,
-                                        waterProgress: 0.0,
-                                        jarEnterProgress: 0.0,
-                                        pourProgress: 0.0,
-                                        jarExitProgress: 1.0,
-                                        bloomProgress: 0.0,
-                                        raysProgress: sparkleBurst * 0.70,
+                                        oldWaterProgress:
+                                            widget.advanceResult.oldProgress,
+                                        waterProgress: currentProgress,
+                                        jarEnterProgress: _jarEnterAnim.value,
+                                        pourProgress: _pourAnim.value,
+                                        jarExitProgress: _jarExitAnim.value,
+                                        bloomProgress:
+                                            is100 ? _bloomAnim.value : 0.0,
+                                        raysProgress:
+                                            is100 ? _raysAnim.value : 0.0,
                                         finalBlockNumber:
                                             widget.finalBlockNumber,
                                         ambientPhase: ambientPhase,
-                                        is100Percent: false,
-                                        isNewVaseReveal: true,
-                                        newVaseSparkleT: rawNext,
-                                        stepIndex: 0,
-                                        totalSteps: activeCfg.totalSteps,
-                                        didAdvanceStep: false,
+                                        is100Percent: is100,
+                                        isNewVaseReveal: false,
+                                        newVaseSparkleT: 0.0,
+                                        stepIndex: widget.advanceResult.newStep,
+                                        totalSteps:
+                                            widget.advanceResult.totalSteps,
+                                        didAdvanceStep:
+                                            widget.advanceResult.newStep >
+                                                widget.advanceResult.oldStep,
                                         spriteVersion: _GardenFlowerSpriteCache
                                             .instance.version.value,
                                       ),
                                     ),
                                   ),
                                 );
-                              }
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
 
-                              final tWater = _waterRiseAnim.value;
-                              final currentProgress = ui.lerpDouble(
-                                widget.advanceResult.oldProgress,
-                                widget.advanceResult.newProgress,
-                                tWater,
-                              )!;
-
-                              return Transform.translate(
-                                offset: Offset(0, (1.0 - enterT) * 20.0),
-                                child: Transform.scale(
-                                  scale: 0.90 + 0.10 * enterT,
-                                  child: CustomPaint(
-                                    painter: _WaterGardenMasterPainter(
-                                      config: activeCfg,
-                                      oldWaterProgress:
-                                          widget.advanceResult.oldProgress,
-                                      waterProgress: currentProgress,
-                                      jarEnterProgress: _jarEnterAnim.value,
-                                      pourProgress: _pourAnim.value,
-                                      jarExitProgress: _jarExitAnim.value,
-                                      bloomProgress:
-                                          is100 ? _bloomAnim.value : 0.0,
-                                      raysProgress:
-                                          is100 ? _raysAnim.value : 0.0,
-                                      finalBlockNumber: widget.finalBlockNumber,
-                                      ambientPhase: ambientPhase,
-                                      is100Percent: is100,
-                                      isNewVaseReveal: false,
-                                      newVaseSparkleT: 0.0,
-                                      stepIndex: widget.advanceResult.newStep,
-                                      totalSteps:
-                                          widget.advanceResult.totalSteps,
-                                      didAdvanceStep:
-                                          widget.advanceResult.newStep >
-                                              widget.advanceResult.oldStep,
-                                      spriteVersion: _GardenFlowerSpriteCache
-                                          .instance.version.value,
-                                    ),
-                                  ),
+                  // 2. Classic Old-Theme 2-Line Golden `PoetsenOne` `'Level' / 'Complete!'` Wave Header
+                  //    (Positioned strictly below `UnityCoinsWidget` so coins never overlap!)
+                  Positioned(
+                    top: ribbonTop,
+                    width: ribbonW,
+                    height: ribbonH,
+                    child: IgnorePointer(
+                      child: AnimatedBuilder(
+                        animation: _entranceCtrl,
+                        builder: (context, ribbonChild) {
+                          final rPop = Curves.easeOutBack.transform(
+                            _entranceCtrl.value.clamp(0.0, 1.0),
+                          );
+                          return Transform.translate(
+                            offset: Offset(0, -24.0 * (1.0 - rPop)),
+                            child: Transform.scale(
+                              scale: (0.86 + 0.14 * rPop).clamp(0.5, 1.15),
+                              child: ribbonChild,
+                            ),
+                          );
+                        },
+                        child: RepaintBoundary(
+                          child: AnimatedBuilder(
+                            key: const ValueKey<String>('Level Complete!'),
+                            animation: _ambientCtrl,
+                            builder: (context, _) {
+                              return CustomPaint(
+                                size: Size(ribbonW, ribbonH),
+                                painter: _OldThemeLevelCompleteHeaderPainter(
+                                  ambientValue: _ambientCtrl.value,
                                 ),
                               );
                             },
@@ -651,46 +671,7 @@ class _WaterGardenViewState extends State<WaterGardenView>
                       ),
                     ),
                   ),
-                ),
-
-                // 2. Classic Old-Theme 2-Line Golden `PoetsenOne` `'Level' / 'Complete!'` Wave Header
-                //    (Positioned strictly below `UnityCoinsWidget` so coins never overlap!)
-                Positioned(
-                  top: ribbonTop,
-                  width: ribbonW,
-                  height: ribbonH,
-                  child: IgnorePointer(
-                    child: AnimatedBuilder(
-                      animation: _entranceCtrl,
-                      builder: (context, ribbonChild) {
-                        final rPop = Curves.easeOutBack.transform(
-                          _entranceCtrl.value.clamp(0.0, 1.0),
-                        );
-                        return Transform.translate(
-                          offset: Offset(0, -24.0 * (1.0 - rPop)),
-                          child: Transform.scale(
-                            scale: (0.86 + 0.14 * rPop).clamp(0.5, 1.15),
-                            child: ribbonChild,
-                          ),
-                        );
-                      },
-                      child: RepaintBoundary(
-                        child: AnimatedBuilder(
-                          key: const ValueKey<String>('Level Complete!'),
-                          animation: _ambientCtrl,
-                          builder: (context, _) {
-                            return CustomPaint(
-                              size: Size(ribbonW, ribbonH),
-                              painter: _OldThemeLevelCompleteHeaderPainter(
-                                ambientValue: _ambientCtrl.value,
-                              ),
-                            );
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                ],
 
                 // 3. Progress Card + CTA Buttons lifted right below the pedestal (never pinned down at screen bottom)
                 if (!_showClaimModal)
@@ -806,16 +787,13 @@ class _WaterGardenViewState extends State<WaterGardenView>
                     ),
                   ),
 
-                // 4. Celebratory Full-Modal Flower Bloom Congrats Reward Popup (`Claim` + `Claim x2`)
+                // 4. Fullscreen Celebratory Congratulation Chest Reward Overlay (Single Claim)
                 if (_showClaimModal)
                   Positioned.fill(
                     child: FlowerBloomCongratsPopup(
                       config: widget.advanceResult.config,
-                      isBusy: widget.isActionBusy || _claimX2InFlight,
+                      isBusy: widget.isActionBusy,
                       onClaim: _handleClaimTapped,
-                      onClaimX2: widget.onClaimMilestoneX2 != null
-                          ? _handleClaimX2Tapped
-                          : null,
                     ),
                   ),
               ],
@@ -921,7 +899,7 @@ class _WaterGardenViewState extends State<WaterGardenView>
       faceTop: Colors.white,
       faceBottom: Colors.white,
       strokeColor: Color(0xFF005404),
-      strokeRatio: 0.23,
+      strokeRatio: 0.12,
       underlayColor: Color(0x00005404),
       underlayYRatio: 0.0,
       fontFamily: 'PoetsenOne',
@@ -6211,8 +6189,10 @@ class _WaterGardenMasterPainter extends CustomPainter {
       final angle = m * (math.pi * 2.0 / 14.0) + ambientPhase * 0.42;
       final r = 64.0 + (m % 4) * 20.0;
       final mx = cx + math.cos(angle) * r;
-      final my =
-          crownCenterY - 8 + math.sin(angle * 1.3) * 56.0 - (ambientPhase % 6.28) * 1.8;
+      final my = crownCenterY -
+          8 +
+          math.sin(angle * 1.3) * 56.0 -
+          6.0 * math.sin(ambientPhase * 0.7 + m);
       final pulse = (0.4 + 0.6 * math.sin(ambientPhase * 2.5 + m)).clamp(0.0, 1.0);
       if (glintImg != null) {
         final gs = (6.5 + (m % 3) * 2.8) * pulse;
@@ -6583,6 +6563,77 @@ class LevelCompleteDualActionRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Reusable 3D Crystal Vase + Full-Bloom Stage-3 Flower showcase used by `FlowerBloomCongratsPopup`
+/// so the fullscreen Congrats overlay preserves the exact sculpted vase & blooming flower hero.
+class GardenBloomVaseShowcase extends StatefulWidget {
+  final VaseMilestoneConfig config;
+  final double ambientPhase;
+  final int finalBlockNumber;
+
+  const GardenBloomVaseShowcase({
+    super.key,
+    required this.config,
+    required this.ambientPhase,
+    this.finalBlockNumber = 2048,
+  });
+
+  @override
+  State<GardenBloomVaseShowcase> createState() =>
+      _GardenBloomVaseShowcaseState();
+}
+
+class _GardenBloomVaseShowcaseState extends State<GardenBloomVaseShowcase> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      _GardenFlowerSpriteCache.instance
+          .preloadForFlowerType(widget.config.flowerType),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant GardenBloomVaseShowcase oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.config.flowerType != widget.config.flowerType) {
+      unawaited(
+        _GardenFlowerSpriteCache.instance
+            .preloadForFlowerType(widget.config.flowerType),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<int>(
+      valueListenable: _GardenFlowerSpriteCache.instance.version,
+      builder: (context, spriteVer, _) {
+        return CustomPaint(
+          painter: _WaterGardenMasterPainter(
+            config: widget.config,
+            oldWaterProgress: 1.0,
+            waterProgress: 1.0,
+            jarEnterProgress: 0.0,
+            pourProgress: 0.0,
+            jarExitProgress: 1.0,
+            bloomProgress: 1.0,
+            raysProgress: 0.92,
+            finalBlockNumber: widget.finalBlockNumber,
+            ambientPhase: widget.ambientPhase,
+            is100Percent: true,
+            isNewVaseReveal: false,
+            newVaseSparkleT: 0.0,
+            stepIndex: widget.config.totalSteps,
+            totalSteps: widget.config.totalSteps,
+            didAdvanceStep: false,
+            spriteVersion: spriteVer,
+          ),
+        );
+      },
     );
   }
 }

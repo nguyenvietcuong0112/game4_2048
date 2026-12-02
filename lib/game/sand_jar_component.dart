@@ -2685,8 +2685,9 @@ class BoardSandStreamToJarVfx extends PositionComponent {
     final sApex = hasInterior ? 0.54 : 0.68;
     final sMouth = hasInterior ? 0.78 : 1.00;
 
-    final baseHalfW = cellSize * 0.285;
-    final neckHalfW = jar?.neckStreamHalfWidthWorld ?? (cellSize * 0.095);
+    final baseHalfW = cellSize * 0.214;
+    final neckHalfW =
+        (jar?.neckStreamHalfWidthWorld ?? (cellSize * 0.095)) * 0.75;
     final jarHalfW = jar != null ? jar!.size.x * 0.5 : cellSize * 1.15;
 
     final apex = Offset(
@@ -2925,7 +2926,7 @@ class BoardSandStreamToJarVfx extends PositionComponent {
       ..style = ui.PaintingStyle.stroke
       ..strokeCap = ui.StrokeCap.round
       ..strokeJoin = ui.StrokeJoin.round
-      ..strokeWidth = (cellSize * 0.028).clamp(1.2, 2.7)
+      ..strokeWidth = (cellSize * 0.021).clamp(1.0, 2.2)
       ..color = icyAqua.withValues(alpha: 0.85);
     canvas.drawPath(_leftEdgePath, rimPaint);
     canvas.drawPath(_rightEdgePath, rimPaint);
@@ -2946,7 +2947,7 @@ class BoardSandStreamToJarVfx extends PositionComponent {
       final sample = _sampleCompositePourCurve(mouth: mouth, s: s);
       final sideOff = ((k % 3) - 1) * sample.halfWidth * 0.36;
       final bCenter = sample.pos + sample.normal * sideOff;
-      final br = (sample.halfWidth * (0.14 + 0.05 * (k % 3))).clamp(1.3, 4.2);
+      final br = (sample.halfWidth * (0.14 + 0.05 * (k % 3))).clamp(1.1, 3.4);
       final bAlpha = (math.sin(bubbleFrac * math.pi) * 0.76).clamp(0.0, 0.88);
 
       canvas.drawCircle(
@@ -2954,7 +2955,7 @@ class BoardSandStreamToJarVfx extends PositionComponent {
         br,
         Paint()
           ..style = ui.PaintingStyle.stroke
-          ..strokeWidth = 1.05
+          ..strokeWidth = 1.0
           ..color = icyAqua.withValues(alpha: bAlpha),
       );
       canvas.drawCircle(
@@ -2992,13 +2993,13 @@ class BoardSandStreamToJarVfx extends PositionComponent {
       if (tailS < 0.90) {
         final tailEnv = ((0.90 - tailS) / 0.18).clamp(0.0, 1.0);
         for (int m = 0; m < 3; m++) {
-          final lag = cellSize * (0.09 + 0.11 * m);
+          final lag = cellSize * (0.08 + 0.095 * m);
           final jitter =
-              math.sin(_flowPhase * 0.5 + m * 2.1) * cellSize * 0.032;
+              math.sin(_flowPhase * 0.5 + m * 2.1) * cellSize * 0.024;
           final dropPos = tailSample.pos -
               tailSample.tangent * lag +
               tailSample.normal * jitter;
-          final r = (cellSize * (0.036 - 0.008 * m)).clamp(1.2, 3.6);
+          final r = (cellSize * (0.028 - 0.006 * m)).clamp(1.0, 2.8);
           final a = (tailEnv * (0.78 - 0.20 * m)).clamp(0.0, 1.0);
           canvas.drawCircle(
             dropPos,
@@ -3034,8 +3035,8 @@ class BoardSandStreamToJarVfx extends PositionComponent {
 
     // 1. Short tapered glossy turquoise-aqua liquid splash wisps detaching off the upper dome (`media_1794051150239.png`)
     const wispRanges = <(double, double, double)>[
-      (0.54, 0.70, 0.048),
-      (0.68, 0.82, 0.072),
+      (0.54, 0.70, 0.036),
+      (0.68, 0.82, 0.054),
     ];
     for (int k = 0; k < wispRanges.length; k++) {
       final (f0, f1, baseGap) = wispRanges[k];
@@ -3046,7 +3047,7 @@ class BoardSandStreamToJarVfx extends PositionComponent {
       final innerWisp = <Offset>[];
       final outerWisp = <Offset>[];
       const segs = 12;
-      final maxHalfThick = (cellSize * (k == 0 ? 0.022 : 0.017)).clamp(0.9, 2.3);
+      final maxHalfThick = (cellSize * (k == 0 ? 0.017 : 0.013)).clamp(0.8, 1.8);
       for (int i = 0; i <= segs; i++) {
         final t = i / segs;
         final s = ui.lerpDouble(s0, s1, t)!;
@@ -3054,7 +3055,7 @@ class BoardSandStreamToJarVfx extends PositionComponent {
         final outerNorm = sample.normal * _archSideSign;
         final swell = math.sin(t * math.pi);
         final centerDist =
-            sample.halfWidth + cellSize * (baseGap + 0.032 * t);
+            sample.halfWidth + cellSize * (baseGap + 0.024 * t);
         final halfT = maxHalfThick * swell;
         final cPt = sample.pos + outerNorm * centerDist;
         outerWisp.add(cPt + outerNorm * halfT);
@@ -3089,9 +3090,9 @@ class BoardSandStreamToJarVfx extends PositionComponent {
       final outerNorm = sample.normal * _archSideSign;
       final sideSign = (i % 3 == 0) ? -1.0 : 1.0;
       final lateralDist =
-          sample.halfWidth + cellSize * (0.042 + 0.028 * ((i * 5) % 3));
+          sample.halfWidth + cellSize * (0.032 + 0.021 * ((i * 5) % 3));
       final dropCenter = sample.pos + outerNorm * (sideSign * lateralDist);
-      final r = (sample.halfWidth * (0.15 + 0.05 * (i % 3))).clamp(1.5, 4.4);
+      final r = (sample.halfWidth * (0.15 + 0.05 * (i % 3))).clamp(1.2, 3.4);
       final alpha = (math.sin(phase * math.pi) * 0.90).clamp(0.0, 1.0);
 
       // Draw elongated glossy teardrop aligned with `sample.tangent`
@@ -3126,12 +3127,12 @@ class BoardSandStreamToJarVfx extends PositionComponent {
       final mouthSplashAlpha = math
           .min((headS - sMouth + 0.08) / 0.12, (sMouth + 0.14 - tailS) / 0.14)
           .clamp(0.0, 1.0);
-      final hop = math.sin(_flowPhase * 0.65).abs() * cellSize * 0.08;
+      final hop = math.sin(_flowPhase * 0.65).abs() * cellSize * 0.06;
       for (int m = 0; m < 2; m++) {
-        final dx = -_archSideSign * cellSize * (0.28 + 0.14 * m);
-        final dy = -cellSize * (0.14 + 0.12 * m) - hop * (1.0 - 0.25 * m);
+        final dx = -_archSideSign * cellSize * (0.22 + 0.11 * m);
+        final dy = -cellSize * (0.11 + 0.09 * m) - hop * (1.0 - 0.25 * m);
         final p = Offset(mouth.x + dx, mouth.y + dy);
-        final r = (cellSize * (m == 0 ? 0.048 : 0.032)).clamp(1.6, 4.4);
+        final r = (cellSize * (m == 0 ? 0.036 : 0.024)).clamp(1.3, 3.4);
         canvas.drawCircle(
           p,
           r,
@@ -3215,7 +3216,7 @@ class BoardSandStreamToJarVfx extends PositionComponent {
   void _drawSourceBlockLiquidPool(Canvas canvas, double tailS) {
     if (tailS >= 0.05) return;
     final env = ((0.05 - tailS) / 0.05).clamp(0.0, 1.0);
-    final rx = cellSize * (0.24 + 0.12 * env);
+    final rx = cellSize * (0.18 + 0.09 * env);
     final ry = rx * 0.56;
     final poolRect = Rect.fromCenter(
       center: Offset(finalTileCenter.x, finalTileCenter.y),

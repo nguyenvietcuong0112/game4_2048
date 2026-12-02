@@ -106,7 +106,10 @@ class _WinOverlayState extends State<WinOverlay> with TickerProviderStateMixin {
     _ambientCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3600),
-    )..repeat();
+    );
+    if (widget.gardenResult == null) {
+      _ambientCtrl.repeat();
+    }
 
     _sequenceCtrl = AnimationController(
       vsync: this,

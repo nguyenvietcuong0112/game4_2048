@@ -121,9 +121,11 @@ class RemoteConfigService {
   static const String keyPlayOnBasePrice = 'play_on_base_price';
   static const String keyPlayOnIncrementPrice = 'play_on_increment_price';
   static const String keyWinLevelCoinReward = 'win_level_coin_reward';
+  static const String keyInitialCoins = 'initial_coins';
 
   // Booster Unlock Order Remote Config key.
   static const String keyBoosterUnlockOrder = 'booster_unlock_order';
+  static const String keyLevelUnlockJourney = 'LevelUnlockJourney';
 
   static const int defaultBoosterLevelUpPrice = 600;
   static const int defaultBoosterTimeFreezePrice = 450;
@@ -133,6 +135,8 @@ class RemoteConfigService {
   static const int defaultPlayOnBasePrice = 450;
   static const int defaultPlayOnIncrementPrice = 150;
   static const int defaultWinLevelCoinReward = 25;
+  static const int defaultInitialCoins = 875;
+  static const int defaultLevelUnlockJourney = 20;
   static const int defaultLevelUpUnlockLevel = 17;
   static const int defaultTimeFreezeUnlockLevel = 27;
   static const int defaultShuffleUnlockLevel = 32;
@@ -179,7 +183,10 @@ class RemoteConfigService {
   static int _playOnBasePrice = defaultPlayOnBasePrice;
   static int _playOnIncrementPrice = defaultPlayOnIncrementPrice;
   static int _winLevelCoinReward = defaultWinLevelCoinReward;
+  static int _levelUnlockJourney = defaultLevelUnlockJourney;
   static bool _isListening = false;
+  static final ValueNotifier<int> initialCoinsNotifier =
+      ValueNotifier<int>(defaultInitialCoins);
   static final ValueNotifier<bool> cheatEnableNotifier =
       ValueNotifier<bool>(false);
   static final ValueNotifier<List<BoosterUnlockEntry>>
@@ -200,6 +207,8 @@ class RemoteConfigService {
   static int get playOnBasePrice => _playOnBasePrice;
   static int get playOnIncrementPrice => _playOnIncrementPrice;
   static int get winLevelCoinReward => _winLevelCoinReward;
+  static int get levelUnlockJourney => _levelUnlockJourney;
+  static int get initialCoins => initialCoinsNotifier.value;
   static List<BoosterUnlockEntry> get boosterUnlockOrder =>
       boosterUnlockOrderNotifier.value;
   static int get boosterLevelUpUnlockLevel =>
@@ -551,6 +560,18 @@ class RemoteConfigService {
           _lookupIgnoreCase(coinRaw, const ['win_level_coin_reward', 'winLevelCoinReward']),
         );
         if (winReward != null) _winLevelCoinReward = winReward;
+
+        final initCoins = _parseNonNegativeIntDynamic(
+          _lookupIgnoreCase(coinRaw, const [
+            'initial_coins',
+            'initialCoins',
+            'start_coins',
+            'startCoins',
+          ]),
+        );
+        if (initCoins != null && initialCoinsNotifier.value != initCoins) {
+          initialCoinsNotifier.value = initCoins;
+        }
       }
 
       // 3. `unlock_booster` section
@@ -561,6 +582,20 @@ class RemoteConfigService {
       final parsedOrder = _tryParseBoosterUnlockDynamic(boosterRaw);
       if (parsedOrder != null) {
         _applyBoosterUnlockOrder(parsedOrder);
+      }
+
+      final journeyLvRaw = _lookupIgnoreCase(
+        decoded,
+        const [
+          'LevelUnlockJourney',
+          'level_unlock_journey',
+          'levelUnlockJourney',
+          'journey_unlock_level',
+        ],
+      );
+      final parsedJourneyLv = _parseIntDynamic(journeyLvRaw);
+      if (parsedJourneyLv != null && parsedJourneyLv >= minBoosterUnlockLevel) {
+        _levelUnlockJourney = parsedJourneyLv;
       }
 
       return true;
@@ -620,6 +655,13 @@ class RemoteConfigService {
         keyWinLevelCoinReward,
         defaultWinLevelCoinReward,
       );
+      final fetchedInitialCoins = await _fetchNonNegativeInt(
+        keyInitialCoins,
+        defaultInitialCoins,
+      );
+      if (initialCoinsNotifier.value != fetchedInitialCoins) {
+        initialCoinsNotifier.value = fetchedInitialCoins;
+      }
       final rawBoosterOrder = await _fetchString(keyBoosterUnlockOrder, '');
       _applyBoosterUnlockOrder(parseBoosterUnlockOrder(rawBoosterOrder));
       final fetchedCheat = await _fetchBool(
@@ -628,6 +670,14 @@ class RemoteConfigService {
       );
       if (cheatEnableNotifier.value != fetchedCheat) {
         cheatEnableNotifier.value = fetchedCheat;
+      }
+
+      final fetchedJourneyLv = await _fetchInt(
+        keyLevelUnlockJourney,
+        defaultLevelUnlockJourney,
+      );
+      if (fetchedJourneyLv >= minBoosterUnlockLevel) {
+        _levelUnlockJourney = fetchedJourneyLv;
       }
 
       // Unified JSON object (`game_config`) overrides legacy flat keys when configured on Firebase
@@ -649,6 +699,7 @@ class RemoteConfigService {
         'playOnBasePrice: $_playOnBasePrice, '
         'playOnIncrementPrice: $_playOnIncrementPrice, '
         'winLevelCoinReward: $_winLevelCoinReward, '
+        'initialCoins: ${initialCoinsNotifier.value}, '
         'boosterUnlockOrder: $boosterUnlockOrder, '
         'cheat_enable: ${cheatEnableNotifier.value}',
       );
@@ -687,6 +738,7 @@ class RemoteConfigService {
     int? playOnBasePrice,
     int? playOnIncrementPrice,
     int? winLevelCoinReward,
+    int? initialCoins,
     String? boosterUnlockOrderRaw,
     List<BoosterUnlockEntry>? boosterUnlockOrder,
   }) {
@@ -720,6 +772,9 @@ class RemoteConfigService {
     if (winLevelCoinReward != null && winLevelCoinReward >= 0) {
       _winLevelCoinReward = winLevelCoinReward;
     }
+    if (initialCoins != null && initialCoins >= 0) {
+      initialCoinsNotifier.value = initialCoins;
+    }
     if (boosterUnlockOrderRaw != null) {
       _applyBoosterUnlockOrder(parseBoosterUnlockOrder(boosterUnlockOrderRaw));
     } else if (boosterUnlockOrder != null && boosterUnlockOrder.isNotEmpty) {
@@ -742,6 +797,7 @@ class RemoteConfigService {
     _playOnBasePrice = defaultPlayOnBasePrice;
     _playOnIncrementPrice = defaultPlayOnIncrementPrice;
     _winLevelCoinReward = defaultWinLevelCoinReward;
+    initialCoinsNotifier.value = defaultInitialCoins;
     _applyBoosterUnlockOrder(defaultBoosterUnlockOrder);
     cheatEnableNotifier.value = false;
   }

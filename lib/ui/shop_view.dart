@@ -28,22 +28,22 @@ String formatShopNumber(int value) {
 const List<({BoosterType type, String asset, String label})> _kGameBoosters = [
   (
     type: BoosterType.levelUp,
-    asset: 'assets/images/PowerUp_LevelUp.png',
+    asset: 'assets/images/Shop/PowerUp_LevelUp_Front.png',
     label: 'Level Up',
   ),
   (
     type: BoosterType.timeFreeze,
-    asset: 'assets/images/PowerUp_TimeFreeze.png',
+    asset: 'assets/images/Shop/PowerUp_TimeFreeze.png',
     label: 'Freeze',
   ),
   (
     type: BoosterType.shuffle,
-    asset: 'assets/images/PowerUp_Shuffle.png',
+    asset: 'assets/images/Shop/PowerUp_Shuffer.png',
     label: 'Shuffle',
   ),
   (
     type: BoosterType.hammer,
-    asset: 'assets/images/PowerUp_Hammer.png',
+    asset: 'assets/images/Shop/PowerUp_Hammer.png',
     label: 'Hammer',
   ),
 ];
@@ -194,7 +194,8 @@ class ShopViewState extends State<ShopView> {
 
   Future<void> _buyBundle(ShopBundlePack pack) async {
     if (_busy) return;
-    if (pack.isNonConsumable && widget.progress.noAdsPurchased) {
+    if ((pack.isNonConsumable || pack.removesAds) &&
+        widget.progress.noAdsPurchased) {
       _showToast('No Ads is already active!');
       return;
     }
@@ -252,9 +253,8 @@ class ShopViewState extends State<ShopView> {
 
   @override
   Widget build(BuildContext context) {
-    final screenW = MediaQuery.sizeOf(context).width;
     final topPad = MediaQuery.paddingOf(context).top;
-    final awningH = math.max(ux(context, 235), topPad + ux(context, 168));
+    final awningH = math.max(ux(context, 292), topPad + ux(context, 232));
 
     return AnimatedBuilder(
       animation: Listenable.merge([widget.progress, IapService.pricesRevision]),
@@ -269,141 +269,169 @@ class ShopViewState extends State<ShopView> {
         );
         return Material(
           color: const Color(0xFF142A68),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: Image.asset(
-                  'assets/images/Shop/BG.png',
-                  fit: BoxFit.cover,
-                ),
-              ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final availW = constraints.maxWidth;
+              final contentW =
+                  math.min(availW - ux(context, 36), ux(context, 991));
+              final sidePad = math.max(0.0, (availW - contentW) * 0.5);
 
-              // Main scrollable shop shelf (clipped strictly above the bottom banner strip)
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: widget.bannerClearance,
-                child: CustomScrollView(
-                  key: const ValueKey('shop_scroll_view'),
-                  controller: _scrollCtrl,
-                  physics: const BouncingScrollPhysics(),
-                  slivers: [
-                    SliverToBoxAdapter(
-                      child: SizedBox(height: awningH + ux(context, 20)),
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: Image.asset(
+                      'assets/images/Shop/BG.png',
+                      fit: BoxFit.cover,
                     ),
-                    SliverPadding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: ux(context, 26),
-                      ),
-                      sliver: SliverList(
-                        delegate: SliverChildListDelegate([
-                          _NoAdsCompactCard(
-                            owned: noAdsOwned,
-                            priceLabel: IapService.priceLabelFor(
-                              IapService.noAdsPack.productId,
-                              IapService.noAdsPack.fallbackPrice,
-                            ),
-                            onTap: () => _buyBundle(IapService.noAdsPack),
-                          ),
-                          SizedBox(height: ux(context, 28)),
-                          _BundleCard(
-                            key: const ValueKey('shop_pack_no_ads_bundle'),
-                            pack: IapService.noAdsBundlePack,
-                            noAdsAlreadyOwned: noAdsOwned,
-                            includeNoAdsIcon: true,
-                            onTap: () => _buyBundle(IapService.noAdsBundlePack),
-                          ),
-                          SizedBox(height: ux(context, 42)),
-                          _SectionBanner(
-                            key: _coinsHeaderKey,
-                            assetPath: 'assets/images/Shop/tittle_coins.png',
-                            title: 'Coins',
-                          ),
-                          SizedBox(height: ux(context, 24)),
-                          GridView.builder(
-                            shrinkWrap: true,
-                            physics: const NeverScrollableScrollPhysics(),
-                            itemCount: IapService.coinPacks.length,
-                            gridDelegate:
-                                SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 3,
-                              mainAxisSpacing: ux(context, 20),
-                              crossAxisSpacing: ux(context, 16),
-                              childAspectRatio: 0.67,
-                            ),
-                            itemBuilder: (context, index) {
-                              final pack = IapService.coinPacks[index];
-                              return _CoinGridCard(
-                                pack: pack,
-                                freeAvailable: freeCoinsAvailable,
-                                freeCooldownLabel: freeCoinsCountdown,
-                                onTap: () => _tapCoinPack(pack),
-                              );
-                            },
-                          ),
-                          SizedBox(height: ux(context, 44)),
-                          _SectionBanner(
-                            key: _bundlesHeaderKey,
-                            assetPath: 'assets/images/Shop/tittle_bundles.png',
-                            title: 'Bundles',
-                          ),
-                          SizedBox(height: ux(context, 28)),
-                          for (final bundle in IapService.shopBundles) ...[
-                            _BundleCard(
-                              key: ValueKey('shop_pack_${bundle.enumKey}'),
-                              pack: bundle,
-                              noAdsAlreadyOwned: false,
-                              includeNoAdsIcon: false,
-                              onTap: () => _buyBundle(bundle),
-                            ),
-                            SizedBox(height: ux(context, 28)),
-                          ],
-                          SizedBox(
-                            height: innerBottomClearance + ux(context, 36),
-                          ),
-                        ]),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Top striped awning (`hud_shop.png`) + Coin counter HUD + optional close button
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                height: awningH,
-                child: IgnorePointer(
-                  ignoring: widget.onClose == null,
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: Image.asset(
-                          'assets/images/Shop/hud_shop.png',
-                          fit: BoxFit.fill,
-                          width: screenW,
-                        ),
-                      ),
-                      if (widget.onClose != null)
-                        Positioned(
-                          top: math.max(topPad + 6, ux(context, 28)),
-                          left: ux(context, 28),
-                          child: _ShopCloseButton(onTap: widget.onClose!),
-                        ),
-                      Positioned(
-                        top: math.max(topPad + ux(context, 14), ux(context, 24)),
-                        right: ux(context, 42),
-                        child: UnityCoinsWidget(
-                          coins: widget.progress.coins,
-                          showPlusBadge: false,
-                        ),
-                      ),
-                    ],
                   ),
-                ),
-              ),
+
+                  // Main scrollable shop shelf (clipped strictly above the bottom banner strip)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    bottom: widget.bannerClearance,
+                    child: CustomScrollView(
+                      key: const ValueKey('shop_scroll_view'),
+                      controller: _scrollCtrl,
+                      physics: const BouncingScrollPhysics(),
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: SizedBox(height: awningH + ux(context, 46)),
+                        ),
+                        SliverPadding(
+                          padding: EdgeInsets.symmetric(horizontal: sidePad),
+                          sliver: SliverList(
+                            delegate: SliverChildListDelegate([
+                              _NoAdsCompactCard(
+                                owned: noAdsOwned,
+                                priceLabel: IapService.priceLabelFor(
+                                  IapService.noAdsPack.productId,
+                                  IapService.noAdsPack.fallbackPrice,
+                                ),
+                                onTap: () => _buyBundle(IapService.noAdsPack),
+                              ),
+                              if (!noAdsOwned) ...[
+                                SizedBox(height: ux(context, 40)),
+                                _BundleCard(
+                                  key: const ValueKey('shop_pack_no_ads_bundle'),
+                                  pack: IapService.noAdsBundlePack,
+                                  noAdsAlreadyOwned: noAdsOwned,
+                                  includeNoAdsIcon: true,
+                                  onTap: () =>
+                                      _buyBundle(IapService.noAdsBundlePack),
+                                ),
+                              ],
+                              SizedBox(height: ux(context, 56)),
+                              Center(
+                                child: _SectionBanner(
+                                  key: _coinsHeaderKey,
+                                  assetPath:
+                                      'assets/images/Shop/tittle_coins.png',
+                                  title: 'Coins',
+                                ),
+                              ),
+                              SizedBox(height: ux(context, 40)),
+                              Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: ux(context, 6.5),
+                                ),
+                                child: GridView.builder(
+                                  shrinkWrap: true,
+                                  physics: const NeverScrollableScrollPhysics(),
+                                  itemCount: IapService.coinPacks.length,
+                                  gridDelegate:
+                                      SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount: 3,
+                                    mainAxisSpacing: ux(context, 30),
+                                    crossAxisSpacing: ux(context, 36),
+                                    childAspectRatio: 302.0 / 375.0,
+                                  ),
+                                  itemBuilder: (context, index) {
+                                    final pack = IapService.coinPacks[index];
+                                    return _CoinGridCard(
+                                      pack: pack,
+                                      freeAvailable: freeCoinsAvailable,
+                                      freeCooldownLabel: freeCoinsCountdown,
+                                      onTap: () => _tapCoinPack(pack),
+                                    );
+                                  },
+                                ),
+                              ),
+                              SizedBox(height: ux(context, 60)),
+                              Center(
+                                child: _SectionBanner(
+                                  key: _bundlesHeaderKey,
+                                  assetPath:
+                                      'assets/images/Shop/tittle_bundles.png',
+                                  title: 'Bundles',
+                                ),
+                              ),
+                              SizedBox(height: ux(context, 42)),
+                              for (int i = 0;
+                                  i < IapService.shopBundles.length;
+                                  i++) ...[
+                                if (i > 0) SizedBox(height: ux(context, 42)),
+                                _BundleCard(
+                                  key: ValueKey(
+                                    'shop_pack_${IapService.shopBundles[i].enumKey}',
+                                  ),
+                                  pack: IapService.shopBundles[i],
+                                  noAdsAlreadyOwned: false,
+                                  includeNoAdsIcon: false,
+                                  onTap: () =>
+                                      _buyBundle(IapService.shopBundles[i]),
+                                ),
+                              ],
+                              SizedBox(
+                                height: innerBottomClearance + ux(context, 46),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Top striped awning (`hud_shop.png`) + Coin counter HUD + optional close button
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: awningH,
+                    child: IgnorePointer(
+                      ignoring: widget.onClose == null,
+                      child: Stack(
+                        children: [
+                          Positioned.fill(
+                            child: Image.asset(
+                              'assets/images/Shop/hud_shop.png',
+                              fit: BoxFit.fill,
+                            ),
+                          ),
+                          if (widget.onClose != null)
+                            Positioned(
+                              top: math.max(topPad + 6, ux(context, 28)),
+                              left: ux(context, 28),
+                              child: _ShopCloseButton(onTap: widget.onClose!),
+                            ),
+                          Positioned(
+                            top: math.max(
+                                topPad + ux(context, 8), ux(context, 32)),
+                            right: ux(context, 42),
+                            child: GestureDetector(
+                              onTap: () =>
+                                  scrollToSection(ShopScrollSection.coins),
+                              child: UnityCoinsWidget(
+                                coins: widget.progress.coins,
+                                showPlusBadge: true,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
 
               if (_busy)
                 Positioned.fill(
@@ -415,7 +443,9 @@ class ShopViewState extends State<ShopView> {
                     ),
                   ),
                 ),
-            ],
+                ],
+              );
+            },
           ),
         );
       },
@@ -465,10 +495,9 @@ class _SectionBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final h = ux(context, 128).clamp(50.0, 68.0);
     return SizedBox(
-      height: h,
-      width: double.infinity,
+      width: ux(context, 964),
+      height: ux(context, 120),
       child: Stack(
         alignment: Alignment.center,
         children: [
@@ -480,8 +509,8 @@ class _SectionBanner extends StatelessWidget {
           ),
           UnitySdfText(
             title,
-            unityFontSize: 64,
-            material: UnityTextMaterial.popupTitle,
+            unityFontSize: 58,
+            material: UnityTextMaterial.darkStroke,
           ),
         ],
       ),
@@ -492,32 +521,34 @@ class _SectionBanner extends StatelessWidget {
 class _ShopPriceButton extends StatelessWidget {
   final String label;
   final bool isYellow;
+  final bool longGreen;
   final bool disabled;
   final VoidCallback onTap;
   final double width;
   final double height;
   final double unityFontSize;
-  final bool expandWidth;
 
   const _ShopPriceButton({
     super.key,
     required this.label,
     required this.onTap,
     this.isYellow = false,
+    this.longGreen = false,
     this.disabled = false,
-    this.width = 290,
-    this.height = 112,
-    this.unityFontSize = 50,
-    this.expandWidth = false,
+    this.width = 271,
+    this.height = 107,
+    this.unityFontSize = 46,
   });
 
   @override
   Widget build(BuildContext context) {
     final asset = isYellow
         ? 'assets/images/Shop/btn_yellow.png'
-        : 'assets/images/Shop/btn_green_shirt.png';
-    final btnW = expandWidth ? double.infinity : ux(context, width);
-    final btnH = ux(context, height).clamp(36.0, 56.0);
+        : longGreen
+            ? 'assets/images/Shop/btn_green_long.png'
+            : 'assets/images/Shop/btn_green_shirt.png';
+    final btnW = ux(context, width);
+    final btnH = ux(context, height);
     return GestureDetector(
       onTap: disabled ? null : onTap,
       child: Opacity(
@@ -532,7 +563,7 @@ class _ShopPriceButton extends StatelessWidget {
                 child: Image.asset(asset, fit: BoxFit.fill),
               ),
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: ux(context, 12)),
+                padding: EdgeInsets.symmetric(horizontal: ux(context, 14)),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: UnitySdfText(
@@ -565,7 +596,7 @@ class _NoAdsCompactCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cardH = ux(context, 248).clamp(98.0, 136.0);
+    final cardH = ux(context, 281);
     return SizedBox(
       key: const ValueKey('shop_pack_no_ads'),
       height: cardH,
@@ -578,46 +609,53 @@ class _NoAdsCompactCard extends StatelessWidget {
               fit: BoxFit.fill,
             ),
           ),
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: ux(context, 34),
-              vertical: ux(context, 22),
-            ),
-            child: Row(
-              children: [
-                Image.asset(
-                  'assets/images/Shop/icon_ads.png',
-                  width: ux(context, 158).clamp(62.0, 86.0),
-                  height: ux(context, 158).clamp(62.0, 86.0),
-                  fit: BoxFit.contain,
-                ),
-                SizedBox(width: ux(context, 22)),
-                Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'No Ads',
-                      style: TextStyle(
-                        fontFamily: 'Baloo2',
-                        fontWeight: FontWeight.w800,
-                        fontSize: ux(context, 66).clamp(24.0, 32.0),
-                        color: const Color(0xFF5D2D09),
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                ux(context, 42),
+                ux(context, 24),
+                ux(context, 42),
+                ux(context, 34),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Image.asset(
+                    'assets/images/Shop/icon_ads.png',
+                    width: ux(context, 156),
+                    height: ux(context, 159),
+                    fit: BoxFit.contain,
+                  ),
+                  SizedBox(width: ux(context, 28)),
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'No Ads',
+                        style: TextStyle(
+                          fontFamily: 'Baloo2',
+                          fontWeight: FontWeight.w800,
+                          fontVariations: const [FontVariation('wght', 800)],
+                          fontSize: ux(context, 56),
+                          color: const Color(0xFF5D2D09),
+                        ),
                       ),
                     ),
                   ),
-                ),
-                SizedBox(width: ux(context, 14)),
-                _ShopPriceButton(
-                  key: const ValueKey('shop_buy_no_ads_btn'),
-                  label: owned ? 'Owned' : priceLabel,
-                  disabled: owned,
-                  width: 300,
-                  height: 116,
-                  unityFontSize: 52,
-                  onTap: onTap,
-                ),
-              ],
+                  SizedBox(width: ux(context, 16)),
+                  _ShopPriceButton(
+                    key: const ValueKey('shop_buy_no_ads_btn'),
+                    label: owned ? 'Owned' : priceLabel,
+                    longGreen: true,
+                    disabled: owned,
+                    width: 320,
+                    height: 130,
+                    unityFontSize: 54,
+                    onTap: onTap,
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -642,10 +680,11 @@ class _BundleCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cardH = ux(context, 488).clamp(194.0, 260.0);
+    final cardH = ux(context, 493);
     final frameAsset =
         pack.frameAsset ?? 'assets/images/Shop/frame_starter+noads.png';
-    final priceText = IapService.priceLabelFor(pack.productId, pack.fallbackPrice);
+    final priceText =
+        IapService.priceLabelFor(pack.productId, pack.fallbackPrice);
 
     return Stack(
       clipBehavior: Clip.none,
@@ -660,56 +699,60 @@ class _BundleCard extends StatelessWidget {
               ),
               Column(
                 children: [
-                  // Upper rewards band (~62% height)
+                  // Upper rewards band (`~310 / 493` = 63% matching frame art seam)
                   Expanded(
-                    flex: 62,
+                    flex: 63,
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(
-                        ux(context, 24),
-                        ux(context, 20),
-                        ux(context, 24),
+                        ux(context, 34),
+                        ux(context, 18),
+                        ux(context, 34),
                         ux(context, 10),
                       ),
                       child: Row(
                         children: [
-                          // Coins pile + amount
                           _CoinPileReward(
                             asset: pack.coinAsset ??
                                 'assets/images/Shop/asset_coin_4.png',
                             coins: pack.coins,
                           ),
-                          if (includeNoAdsIcon) ...[
-                            SizedBox(width: ux(context, 12)),
-                            Image.asset(
-                              'assets/images/Shop/icon_ads.png',
-                              width: ux(context, 146).clamp(54.0, 74.0),
-                              height: ux(context, 146).clamp(54.0, 74.0),
-                              fit: BoxFit.contain,
-                            ),
-                          ],
-                          if (pack.infinityHours > 0) ...[
-                            SizedBox(width: ux(context, 10)),
-                            _InfinityHeartReward(hours: pack.infinityHours),
-                          ],
-                          SizedBox(width: ux(context, 10)),
-                          Expanded(
-                            child: _BoostersCluster(
-                              countEach: pack.boosterEachCount,
-                            ),
+                          if (includeNoAdsIcon)
+                            Expanded(
+                              child: Center(
+                                child: Image.asset(
+                                  'assets/images/Shop/icon_ads.png',
+                                  width: ux(context, 152),
+                                  height: ux(context, 152),
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            )
+                          else if (pack.infinityHours > 0)
+                            Expanded(
+                              child: Center(
+                                child: _InfinityHeartReward(
+                                  hours: pack.infinityHours,
+                                ),
+                              ),
+                            )
+                          else
+                            const Spacer(),
+                          _BoostersCluster(
+                            countEach: pack.boosterEachCount,
                           ),
                         ],
                       ),
                     ),
                   ),
 
-                  // Bottom title + CTA band (~38% height)
+                  // Bottom title + CTA band (`~183 / 493` = 37%)
                   Expanded(
-                    flex: 38,
+                    flex: 37,
                     child: Padding(
                       padding: EdgeInsets.fromLTRB(
+                        ux(context, 44),
+                        ux(context, 4),
                         ux(context, 32),
-                        0,
-                        ux(context, 24),
                         ux(context, 14),
                       ),
                       child: Row(
@@ -721,8 +764,8 @@ class _BundleCard extends StatelessWidget {
                                 fit: BoxFit.scaleDown,
                                 child: UnitySdfText(
                                   pack.title,
-                                  unityFontSize: 56,
-                                  material: UnityTextMaterial.popupTitle,
+                                  unityFontSize: 54,
+                                  material: UnityTextMaterial.darkStroke,
                                   textAlign: TextAlign.left,
                                 ),
                               ),
@@ -734,10 +777,12 @@ class _BundleCard extends StatelessWidget {
                             label: noAdsAlreadyOwned && pack.isNonConsumable
                                 ? 'Owned'
                                 : priceText,
-                            disabled: noAdsAlreadyOwned && pack.isNonConsumable,
-                            width: 300,
-                            height: 116,
-                            unityFontSize: 52,
+                            longGreen: true,
+                            disabled:
+                                noAdsAlreadyOwned && pack.isNonConsumable,
+                            width: 320,
+                            height: 130,
+                            unityFontSize: 54,
                             onTap: onTap,
                           ),
                         ],
@@ -751,8 +796,8 @@ class _BundleCard extends StatelessWidget {
         ),
         if (pack.badgeText != null)
           Positioned(
-            top: -ux(context, 18),
-            left: -ux(context, 14),
+            top: -ux(context, 36),
+            left: -ux(context, 26),
             child: _ScallopedDiscountBadge(text: pack.badgeText!),
           ),
       ],
@@ -768,21 +813,21 @@ class _CoinPileReward extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final w = ux(context, 250).clamp(96.0, 138.0);
+    final w = ux(context, 286);
     return SizedBox(
       width: w,
       child: Stack(
         alignment: Alignment.center,
         children: [
           Padding(
-            padding: EdgeInsets.only(bottom: ux(context, 22)),
+            padding: EdgeInsets.only(bottom: ux(context, 20)),
             child: Image.asset(asset, fit: BoxFit.contain),
           ),
           Positioned(
             bottom: 0,
             child: UnitySdfText(
               formatShopNumber(coins),
-              unityFontSize: 50,
+              unityFontSize: 48,
               material: UnityTextMaterial.darkStroke,
             ),
           ),
@@ -799,30 +844,26 @@ class _InfinityHeartReward extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sz = ux(context, 142).clamp(52.0, 72.0);
+    final w = ux(context, 152);
+    final h = ux(context, 134);
     return SizedBox(
-      width: sz,
-      height: sz,
+      width: w,
+      height: h,
       child: Stack(
         alignment: Alignment.center,
         children: [
           Image.asset(
-            'assets/images/UI Home/Home/icon_heart.png',
-            width: sz * 0.92,
-            height: sz * 0.92,
+            'assets/images/Shop/Icon_Life_infinity.png',
+            width: ux(context, 131),
+            height: ux(context, 112),
             fit: BoxFit.contain,
-          ),
-          const UnitySdfText(
-            '∞',
-            unityFontSize: 34,
-            material: UnityTextMaterial.darkStroke,
           ),
           Positioned(
             bottom: 0,
-            right: 0,
+            right: ux(context, 2),
             child: UnitySdfText(
               '${hours}h',
-              unityFontSize: 40,
+              unityFontSize: 42,
               material: UnityTextMaterial.darkStroke,
             ),
           ),
@@ -857,7 +898,7 @@ class _BoostersCluster extends StatelessWidget {
             bottom: 0,
             child: UnitySdfText(
               'x$countEach',
-              unityFontSize: 38,
+              unityFontSize: 40,
               material: UnityTextMaterial.darkStroke,
             ),
           ),
@@ -868,58 +909,42 @@ class _BoostersCluster extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final spacing = ux(context, 10);
-    final runSpacing = ux(context, 4);
-    final preferredRowSize = ux(context, 122).clamp(48.0, 62.0);
+    final preferredItem = ux(context, 122);
+    final spacing = ux(context, 20);
+    final runSpacing = ux(context, 8);
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final maxW = constraints.maxWidth;
-        final canFitSingleRow =
-            maxW >= 4 * preferredRowSize + 3 * spacing;
-
-        if (canFitSingleRow) {
-          final rowItemSize = constraints.hasBoundedHeight
-              ? math.min(preferredRowSize, constraints.maxHeight)
-              : preferredRowSize;
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (int i = 0; i < _kGameBoosters.length; i++) ...[
-                if (i > 0) SizedBox(width: spacing),
-                _buildBoosterItem(context, _kGameBoosters[i], rowItemSize),
-              ],
-            ],
-          );
-        }
-
-        final maxGridByW = ((maxW - spacing) / 2).clamp(32.0, 62.0);
-        final gridItemSize = constraints.hasBoundedHeight
-            ? math.min(
-                maxGridByW,
-                ((constraints.maxHeight - runSpacing) / 2).clamp(32.0, 62.0),
-              )
-            : maxGridByW;
+        final maxItemW = constraints.hasBoundedWidth
+            ? ((constraints.maxWidth - spacing) * 0.5).clamp(28.0, preferredItem)
+            : preferredItem;
+        final maxItemH = constraints.hasBoundedHeight
+            ? ((constraints.maxHeight - runSpacing) * 0.5)
+                .clamp(28.0, preferredItem)
+            : preferredItem;
+        final itemSize = math.min(maxItemW, maxItemH);
 
         return Column(
           mainAxisSize: MainAxisSize.min,
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Row(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                _buildBoosterItem(context, _kGameBoosters[0], gridItemSize),
+                _buildBoosterItem(context, _kGameBoosters[0], itemSize),
                 SizedBox(width: spacing),
-                _buildBoosterItem(context, _kGameBoosters[1], gridItemSize),
+                _buildBoosterItem(context, _kGameBoosters[1], itemSize),
               ],
             ),
             SizedBox(height: runSpacing),
             Row(
+              mainAxisSize: MainAxisSize.min,
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                _buildBoosterItem(context, _kGameBoosters[2], gridItemSize),
+                _buildBoosterItem(context, _kGameBoosters[2], itemSize),
                 SizedBox(width: spacing),
-                _buildBoosterItem(context, _kGameBoosters[3], gridItemSize),
+                _buildBoosterItem(context, _kGameBoosters[3], itemSize),
               ],
             ),
           ],
@@ -968,19 +993,22 @@ class _CoinGridCard extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(
               ux(context, 14),
-              ux(context, 16),
+              ux(context, 18),
               ux(context, 14),
-              ux(context, 16),
+              ux(context, 20),
             ),
             child: Column(
               children: [
                 Expanded(
-                  child: Image.asset(
-                    pack.coinAsset,
-                    fit: BoxFit.contain,
+                  child: Padding(
+                    padding: EdgeInsets.all(ux(context, 6)),
+                    child: Image.asset(
+                      pack.coinAsset,
+                      fit: BoxFit.contain,
+                    ),
                   ),
                 ),
-                SizedBox(height: ux(context, 6)),
+                SizedBox(height: ux(context, 4)),
                 FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
@@ -988,21 +1016,22 @@ class _CoinGridCard extends StatelessWidget {
                     style: TextStyle(
                       fontFamily: 'Baloo2',
                       fontWeight: FontWeight.w800,
-                      fontSize: ux(context, 48).clamp(18.0, 24.0),
+                      fontVariations: const [FontVariation('wght', 800)],
+                      fontSize: ux(context, 42),
                       color: const Color(0xFF5D2D09),
                       height: 1.0,
                     ),
                   ),
                 ),
-                SizedBox(height: ux(context, 8)),
+                SizedBox(height: ux(context, 10)),
                 _ShopPriceButton(
                   key: ValueKey('shop_coin_btn_${pack.enumKey ?? "free"}'),
                   label: priceLabel,
                   isYellow: pack.isFreeDaily,
                   disabled: isFreeOnCooldown,
-                  expandWidth: true,
-                  height: 98,
-                  unityFontSize: 44,
+                  width: 244,
+                  height: 96,
+                  unityFontSize: 42,
                   onTap: onTap,
                 ),
               ],
@@ -1021,66 +1050,32 @@ class _ScallopedDiscountBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sz = ux(context, 152).clamp(58.0, 82.0);
-    return Transform.rotate(
-      angle: -0.18,
-      child: SizedBox(
-        width: sz,
-        height: sz,
-        child: CustomPaint(
-          painter: _ScallopedBadgePainter(),
-          child: Center(
+    final sz = ux(context, 176);
+    return SizedBox(
+      width: sz,
+      height: sz,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Image.asset(
+            'assets/images/Shop/Icon_tag.png',
+            width: sz,
+            height: sz,
+            fit: BoxFit.contain,
+          ),
+          Transform.rotate(
+            angle: -0.14,
             child: UnitySdfText(
               text,
-              unityFontSize: 36,
+              unityFontSize: 38,
               material: UnityTextMaterial.ctaRed,
               textAlign: TextAlign.center,
             ),
           ),
-        ),
+        ],
       ),
     );
   }
-}
-
-class _ScallopedBadgePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final outerR = size.width * 0.48;
-    const lobes = 10;
-    final path = Path();
-    for (int i = 0; i < lobes * 2; i++) {
-      final angle = (i * math.pi) / lobes;
-      final r = i.isEven ? outerR : outerR * 0.84;
-      final p = Offset(
-        center.dx + r * math.cos(angle),
-        center.dy + r * math.sin(angle),
-      );
-      if (i == 0) {
-        path.moveTo(p.dx, p.dy);
-      } else {
-        path.lineTo(p.dx, p.dy);
-      }
-    }
-    path.close();
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 5,
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = const Color(0xFFE5333A)
-        ..style = PaintingStyle.fill,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// Modal popup offering `Fail Offer` ($3.99: 1,500 Coins + 4 Boosters) when stuck or after losing.

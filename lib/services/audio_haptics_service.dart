@@ -116,10 +116,10 @@ class AudioHapticsService extends ChangeNotifier {
   /// Peak-calibrated voice specs keeping solo SFX crisp (~ -6..-11 dBFS)
   /// and preventing digital clipping ("rè rè") during multi-SFX overlap.
   static const Map<String, _SfxSpec> _sfxSpecs = {
-    'sfx_block_grab.wav': _SfxSpec(voices: 2, minGapMs: 40, gain: 0.90),
-    'sfx_block_put.wav': _SfxSpec(voices: 2, minGapMs: 45, gain: 0.68),
+    'sfx_block_grab.wav': _SfxSpec(voices: 2, minGapMs: 40, gain: 0.70),
+    'sfx_block_put.wav': _SfxSpec(voices: 2, minGapMs: 45, gain: 0.54),
     'sfx_block_attract.wav': _SfxSpec(voices: 2, minGapMs: 75, gain: 0.95),
-    'sfx_block_merge.wav': _SfxSpec(voices: 2, minGapMs: 45, gain: 0.85),
+    'sfx_block_merge.wav': _SfxSpec(voices: 2, minGapMs: 45, gain: 1.02),
     'sfx_ice_break_small.wav': _SfxSpec(voices: 2, minGapMs: 95, gain: 0.68),
     'sfx_ice_break_whole.wav': _SfxSpec(voices: 2, minGapMs: 80, gain: 0.68),
     'sfx_button_click.wav': _SfxSpec(voices: 2, minGapMs: 45, gain: 0.58),
@@ -134,19 +134,19 @@ class AudioHapticsService extends ChangeNotifier {
     'sfx_win_amazing.wav': _SfxSpec(voices: 1, minGapMs: 150, gain: 0.58),
     'sfx_lose_timeout.wav': _SfxSpec(voices: 1, minGapMs: 150, gain: 0.58),
     'sfx_lose_failed.wav': _SfxSpec(voices: 1, minGapMs: 150, gain: 0.56),
-    'new_1.mp3': _SfxSpec(voices: 2, minGapMs: 55, gain: 0.78),
-    'new_2.mp3': _SfxSpec(voices: 2, minGapMs: 55, gain: 0.78),
-    'new_3.mp3': _SfxSpec(voices: 2, minGapMs: 55, gain: 0.78),
-    'new_4.mp3': _SfxSpec(voices: 2, minGapMs: 55, gain: 0.78),
-    'new_5.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.76),
-    'new_6.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.76),
-    'new_7.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.76),
-    'new_8.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.76),
-    'new_9.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.76),
-    'new_10.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.76),
-    'new_11.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.76),
-    'new_12.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.76),
-    'new_13.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.76),
+    'new_1.mp3': _SfxSpec(voices: 2, minGapMs: 55, gain: 0.94),
+    'new_2.mp3': _SfxSpec(voices: 2, minGapMs: 55, gain: 0.94),
+    'new_3.mp3': _SfxSpec(voices: 2, minGapMs: 55, gain: 0.94),
+    'new_4.mp3': _SfxSpec(voices: 2, minGapMs: 55, gain: 0.94),
+    'new_5.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.92),
+    'new_6.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.92),
+    'new_7.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.92),
+    'new_8.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.92),
+    'new_9.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.92),
+    'new_10.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.92),
+    'new_11.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.92),
+    'new_12.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.92),
+    'new_13.mp3': _SfxSpec(voices: 1, minGapMs: 55, gain: 0.92),
   };
 
   bool _soundEnabled = true;
@@ -199,7 +199,7 @@ class AudioHapticsService extends ChangeNotifier {
     } else {
       polyScale = 0.68;
     }
-    return (volume * specGain * polyScale).clamp(0.05, 0.92);
+    return (volume * specGain * polyScale).clamp(0.05, 0.96);
   }
 
   Future<void> init() async {
@@ -462,7 +462,7 @@ class AudioHapticsService extends ChangeNotifier {
   /// Ascending combo chime (`new_1.mp3 .. new_13.mp3`) for consecutive merge combos (`1x..13x+`).
   void playComboPraise(int comboCount) {
     final idx = comboCount.clamp(1, maxComboSfxIndex);
-    final comboVol = (0.86 + 0.012 * (idx - 1)).clamp(0.86, 1.0);
+    final comboVol = (0.92 + 0.008 * (idx - 1)).clamp(0.92, 1.0);
     _playSfx('new_$idx.mp3', volume: comboVol);
     if (comboCount >= 4) {
       _triggerHaptic('vibrate', HapticFeedback.vibrate);

@@ -307,6 +307,12 @@ class PieceComponent extends PositionComponent {
   double _shakeRangeMultiplier = 1.0;
   Offset _shakeOffsetPx = Offset.zero;
 
+  // Shuffle card-flip + pop-bounce state (`triggerShuffleRefresh`)
+  bool _shufflePopActive = false;
+  double _shufflePopTimer = 0.0;
+  double _shufflePopDelay = 0.0;
+  static const double _shufflePopDuration = 0.40;
+
   // Exact Hold-to-Merge Candidate Z-Pulse & Push Inflate (`PieceFollow.TickMergeCandidate`)
   bool isSurvivorCandidate = false;
   bool isPartnerCandidate = false;
@@ -1384,12 +1390,15 @@ class PieceComponent extends PositionComponent {
     _waterSloshVel = 10.5;
   }
 
-  /// Plays a lively squash-pop + glow + water slosh when `Shuffle` reassigns this piece's number.
-  void triggerShuffleRefresh({required BlockColorStyle newStyle}) {
+  /// Plays a lively flip-squash when `Shuffle` reassigns this piece's number while preserving GPU sprite caching.
+  void triggerShuffleRefresh({
+    required BlockColorStyle newStyle,
+    double delay = 0.0,
+  }) {
     _displayedAppearanceStyle = newStyle;
-    levelUpTargetGlow = 0.85;
-    _sandReformFlash = 0.82;
-    triggerTapSquish();
+    _shufflePopActive = true;
+    _shufflePopDelay = delay;
+    _shufflePopTimer = 0.0;
   }
 
   void _completeIceBreakNow() {
@@ -1723,6 +1732,23 @@ class PieceComponent extends PositionComponent {
       }
     }
 
+    if (_shufflePopActive) {
+      if (_shufflePopDelay > 0.0) {
+        _shufflePopDelay -= clampedDt;
+        if (_shufflePopDelay < 0.0) {
+          _shufflePopTimer += -_shufflePopDelay;
+          _shufflePopDelay = 0.0;
+        }
+      } else {
+        _shufflePopTimer += clampedDt;
+      }
+      if (_shufflePopTimer >= _shufflePopDuration) {
+        _shufflePopActive = false;
+        _shufflePopTimer = 0.0;
+        _shufflePopDelay = 0.0;
+      }
+    }
+
     if (levelUpTargetGlow > 0) {
       final decayRate = visualSettings.levelUpGlowDuration > 0.05
           ? (1.0 / visualSettings.levelUpGlowDuration)
@@ -1918,20 +1944,48 @@ class PieceComponent extends PositionComponent {
       magnetStretchY = 1.0 + dirY * stretch - dirX * stretch * 0.42;
     }
 
+    double shuffleScaleX = 1.0;
+    double shuffleScaleY = 1.0;
+    double shuffleRotRad = 0.0;
+    if (_shufflePopActive && _shufflePopDelay <= 0.0) {
+      final sp = (_shufflePopTimer / _shufflePopDuration).clamp(0.0, 1.0);
+      if (sp < 0.30) {
+        // Fast horizontal pinch-flip (`1.0 -> 0.46`) + vertical stretch (`1.0 -> 1.15`)
+        final u = Curves.easeInCubic.transform(sp / 0.30);
+        shuffleScaleX = ui.lerpDouble(1.0, 0.46, u)!;
+        shuffleScaleY = ui.lerpDouble(1.0, 1.15, u)!;
+        shuffleRotRad = ui.lerpDouble(0.0, -0.09, u)!;
+      } else if (sp < 0.66) {
+        // Snappy pop-out overshoot (`0.46 -> 1.18`, `1.15 -> 0.92`)
+        final u = Curves.easeOutBack.transform(((sp - 0.30) / 0.36).clamp(0.0, 1.0));
+        shuffleScaleX = ui.lerpDouble(0.46, 1.16, u)!;
+        shuffleScaleY = ui.lerpDouble(1.15, 0.94, u)!;
+        shuffleRotRad = ui.lerpDouble(-0.09, 0.06, u)!;
+      } else {
+        // Graceful settle to rest
+        final u = Curves.easeOutCubic.transform(((sp - 0.66) / 0.34).clamp(0.0, 1.0));
+        shuffleScaleX = ui.lerpDouble(1.16, 1.0, u)!;
+        shuffleScaleY = ui.lerpDouble(0.94, 1.0, u)!;
+        shuffleRotRad = ui.lerpDouble(0.06, 0.0, u)!;
+      }
+    }
+
     final finalScaleX = visualScale *
         visualScaleXMultiplier *
         _mergePulseScale *
         wallInflateScaleX *
         sandReformPop *
         sloshScaleX *
-        magnetStretchX;
+        magnetStretchX *
+        shuffleScaleX;
     final finalScaleY = visualScale *
         visualScaleYMultiplier *
         _mergePulseScale *
         wallInflateScaleY *
         sandReformPop *
         sloshScaleY *
-        magnetStretchY;
+        magnetStretchY *
+        shuffleScaleY;
     final finalScaleZ = _mergePulseScale * _candidatePulseScaleZ * _tapScaleZ;
 
     final effectiveLipDepth =
@@ -1968,8 +2022,9 @@ class PieceComponent extends PositionComponent {
       _visualPivotLocal.dx + _shakeOffsetPx.dx + _magnetPullOffsetPx.dx,
       _visualPivotLocal.dy + _shakeOffsetPx.dy + _magnetPullOffsetPx.dy,
     );
-    if (sloshRotRad.abs() > 1e-4) {
-      canvas.rotate(sloshRotRad);
+    final totalRotRad = sloshRotRad + shuffleRotRad * sizeDamp;
+    if (totalRotRad.abs() > 1e-4) {
+      canvas.rotate(totalRotRad);
     }
     canvas.scale(finalScaleX, finalScaleY);
     canvas.translate(-_visualPivotLocal.dx, -_visualPivotLocal.dy);

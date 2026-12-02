@@ -106,7 +106,8 @@ class UnityBoardConfig {
   static const double generosityRadius = 0.22; // Nearby unsurrounded pick radius = 0.5 + 0.22 = 0.72 cells
   static const double mergeOverlapTravel = 0.80; // Max hyperbolic merge push travel in cells
   static const double mergeOverlapThreshold = 0.50; // Free 1:1 linear merge overlap & 100% MergePush depth
-  static const double mergeArmDepth = 0.15; // Overlap depth required to initially arm a merge candidate
+  static const double mergeArmDepth = 0.06; // Overlap depth required to initially arm a merge candidate
+  static const double cornerMergeMinorArmDepth = 0.035; // Minor-axis grazing penetration for diagonal/corner merges
   static const double tapMaxDuration = 0.25; // Seconds
   static const double tapMaxTravel = 0.15; // Cells
   static const int maxStepsPerFrame = 8;
